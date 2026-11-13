@@ -1,5 +1,21 @@
 EASY TALKER CHANGELOG
 
+Version 0.6, November 14, 2026
+
+- say ... without interrupting: the words queue after whatever is
+  still being spoken instead of cutting it off. NVGT runner
+  honors it through queued speech; the Python runner has no
+  speech, so it reads like a plain say. Parse- and run-tested on
+  Linux on both runners; the queuing itself needs a Windows
+  machine with a screen reader to hear.
+- --read now explains every command in plain words: stop, skip,
+  give back, save, load, use folder, stop a sound, stop every
+  sound, wait for the key and wait for a key used to print a raw
+  code word. Verified on all examples on both runners.
+- New example game: monster_hunt.talk. A turn-based cave battle
+  with menus, random hits, potions, sounds and a saved score.
+- All 18 examples pass --check on both runners.
+
 Version 0.5, November 14, 2026
 
 - wait for a key and keep it as pressed: catches whichever key is

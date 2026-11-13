@@ -1,0 +1,63 @@
+note Monster hunt: a turn-based battle in a dark cave.
+note Choose your moves from a menu. Needs the sounds folder.
+note Shows menus, random numbers, loops, sounds, saving, and
+note say without interrupting for the round status.
+
+use folder "sounds"
+
+set your health to 20
+set monster health to 14
+set potions to 2
+
+say "A monster blocks the cave! You have 20 health, two potions, and a sharp stick."
+
+keep going while monster health is more than 0
+  if your health is less than 1
+    stop
+  done
+  say "Your health: " and your health and ". Monster: " and monster health and "." without interrupting
+  choose from a menu "What do you do?" with "Swing your stick", "Wild swing", "Drink a potion" and keep the choice as move
+  if move is "Swing your stick"
+    play sound "swoosh.wav"
+    pick a random number from 2 to 4 and keep it as hit
+    take hit from monster health
+    say "A clean hit for " and hit and "."
+  done
+  if move is "Wild swing"
+    pick a random number from 0 to 8 and keep it as hit
+    if hit is 0
+      play sound "jump.wav"
+      say "You miss completely!"
+    otherwise
+      play sound "swoosh.wav"
+      take hit from monster health
+      say "A wild swing connects for " and hit and "!"
+    done
+  done
+  if move is "Drink a potion"
+    if potions is 0
+      say "No potions left!"
+    otherwise
+      play sound "bell.wav"
+      take 1 from potions
+      add 5 to your health
+      say "You drink a potion and feel better. " and potions and " left."
+    done
+  done
+  if monster health is more than 0
+    pick a random number from 1 to 5 and keep it as bite
+    play sound "drum.wav"
+    take bite from your health
+    say "The monster bites back for " and bite and "."
+  done
+done
+
+if your health is more than 0
+  play sound "win.wav"
+  say "The monster falls! You walk out with " and your health and " health left."
+  save your health to "hunt_score.txt"
+  say "That score is saved in hunt_score.txt."
+otherwise
+  play sound "lose.wav"
+  say "The cave goes dark. Better luck on the next hunt."
+done

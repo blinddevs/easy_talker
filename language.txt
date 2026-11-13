@@ -44,6 +44,14 @@ TALKING AND ASKING
 A menu reads its items aloud. Move with the arrow keys, choose
 with Enter.
 
+End a say line with "without interrupting" and the words queue up
+after whatever is still being spoken, instead of cutting it off:
+
+  say "Round " and round without interrupting
+
+Handy when lines speak close together. On the Python runner there
+is no speech to interrupt, so it reads exactly like a plain say.
+
 
 DECIDING
 

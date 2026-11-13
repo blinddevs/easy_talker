@@ -344,7 +344,14 @@ class Parser:
             return Cmd("tell", line_no, expr=expr), idx + 1
 
         if first == "say":
-            return Cmd("say", line_no, exprs=self.parse_joined(toks[1:])), idx + 1
+            body = toks[1:]
+            quiet = False
+            bw, bq = words(body)
+            if (len(bw) >= 2 and bw[-2:] == ["without", "interrupting"]
+                    and not any(bq[-2:])):
+                body, quiet = body[:-2], True
+            return Cmd("say", line_no, exprs=self.parse_joined(body),
+                       quiet=quiet), idx + 1
 
         if first == "set":
             # set <name ...> to <expr>
@@ -1805,6 +1812,30 @@ def describe(body, out, indent=0):
             out.append("%s  end of the loop" % pad)
         elif k == "play":
             out.append("%sLine %d: play the sound %s" % (pad, ln, node.file))
+        elif k == "stop":
+            out.append("%sLine %d: stop the loop" % (pad, ln))
+        elif k == "skip":
+            out.append("%sLine %d: skip to the next round" % (pad, ln))
+        elif k == "give":
+            out.append("%sLine %d: give back an answer" % (pad, ln))
+        elif k == "save":
+            out.append("%sLine %d: save %s to the file %s"
+                       % (pad, ln, node.name, node.file))
+        elif k == "load":
+            out.append("%sLine %d: load %s from the file %s"
+                       % (pad, ln, node.name, node.file))
+        elif k == "usefolder":
+            out.append("%sLine %d: use the sounds folder %s"
+                       % (pad, ln, node.folder))
+        elif k == "stopsound":
+            out.append("%sLine %d: stop the sound %s" % (pad, ln, node.name))
+        elif k == "stopallsound":
+            out.append("%sLine %d: stop every sound" % (pad, ln))
+        elif k == "waitkey":
+            out.append("%sLine %d: wait for the key %s" % (pad, ln, node.key))
+        elif k == "waitanykey":
+            out.append("%sLine %d: wait for any key, keep it as %s"
+                       % (pad, ln, node.name))
         elif k == "wait":
             out.append("%sLine %d: wait" % (pad, ln))
         elif k == "call":

@@ -647,7 +647,14 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		et_node n;
 		n.kind = NK_SAY;
 		n.line = line_no;
-		@n.expr = parse_joined(toks, 1, toks.length(), line_no);
+		uint hi = toks.length();
+		if (hi >= 3 and !toks[hi - 2].quoted and !toks[hi - 1].quoted and
+		    toks[hi - 2].text.lower() == "without" and
+		    toks[hi - 1].text.lower() == "interrupting") {
+			n.flag = true;
+			hi -= 2;
+		}
+		@n.expr = parse_joined(toks, 1, hi, line_no);
 		if (@n.expr == null) return idx + 1;
 		body_out.insert_last(@n);
 		return idx + 1;
@@ -1750,7 +1757,7 @@ void et_run_one(et_node@ n) {
 	case NK_SAY: {
 		et_value@ v = eval(n.expr, ln);
 		if (g_flow == FLOW_ERROR) return;
-		et_out(to_text(v), true);
+		et_out(to_text(v), !n.flag);
 		return;
 	}
 	case NK_SET: {
@@ -2280,6 +2287,36 @@ void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
 			break;
 		case NK_WAIT:
 			out_lines.insert_last(pad + "Line " + n.line + ": wait");
+			break;
+		case NK_STOP:
+			out_lines.insert_last(pad + "Line " + n.line + ": stop the loop");
+			break;
+		case NK_SKIP:
+			out_lines.insert_last(pad + "Line " + n.line + ": skip to the next round");
+			break;
+		case NK_GIVE:
+			out_lines.insert_last(pad + "Line " + n.line + ": give back an answer");
+			break;
+		case NK_SAVE:
+			out_lines.insert_last(pad + "Line " + n.line + ": save " + n.name + " to the file " + n.text);
+			break;
+		case NK_LOAD:
+			out_lines.insert_last(pad + "Line " + n.line + ": load " + n.name + " from the file " + n.text);
+			break;
+		case NK_USEFOLDER:
+			out_lines.insert_last(pad + "Line " + n.line + ": use the sounds folder " + n.text);
+			break;
+		case NK_STOPSND:
+			out_lines.insert_last(pad + "Line " + n.line + ": stop the sound " + n.name);
+			break;
+		case NK_STOPALLSND:
+			out_lines.insert_last(pad + "Line " + n.line + ": stop every sound");
+			break;
+		case NK_WAITKEY:
+			out_lines.insert_last(pad + "Line " + n.line + ": wait for the key " + n.text);
+			break;
+		case NK_WAITANYKEY:
+			out_lines.insert_last(pad + "Line " + n.line + ": wait for any key, keep it as " + n.name);
 			break;
 		case NK_CALL:
 			out_lines.insert_last(pad + "Line " + n.line + ": do " + n.defn.pattern[0]);
