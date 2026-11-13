@@ -147,6 +147,17 @@ const int NK_WAIT = 18;
 const int NK_WAITKEY = 19;
 const int NK_SAVE = 20;
 const int NK_LOAD = 21;
+const int NK_JOIN = 22;
+const int NK_TELL = 23;
+const int NK_SERVER = 24;
+const int NK_SETSHARED = 25;
+const int NK_KEEPSHARED = 26;
+
+// when-handler event kinds
+const int WH_KEY = 0;
+const int WH_MSG = 1;
+const int WH_JOIN = 2;
+const int WH_LEAVE = 3;
 
 class et_def {
 	array<string> pattern;
@@ -176,6 +187,7 @@ class et_node {
 class et_when {
 	string key;
 	int code = -1;
+	int what = WH_KEY;
 	array<et_node@> body;
 	int line = 0;
 }
@@ -559,7 +571,72 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	string first = w[0];
 
 	if (first == "join") {
-		perr(line_no, "I know the word 'join', but joining servers is planned for a later version. Version 0.1 has no online play yet.");
+		if (w.length() < 8 or w[1] != "server" or w[2] != "ip") {
+			perr(line_no, "join looks like: join server ip \"example.com\" port 5000 as player name.");
+			return idx + 1;
+		}
+		int port_i = find_word(w, "port", 3);
+		if (port_i < 0) {
+			perr(line_no, "join needs the word port, like: join server ip \"example.com\" port 5000 as player name.");
+			return idx + 1;
+		}
+		int as_i = find_word(w, "as", uint(port_i) + 1);
+		if (as_i < 0) {
+			perr(line_no, "join needs the word as, then your player name, like: join server ip \"example.com\" port 5000 as player name.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_JOIN;
+		n.line = line_no;
+		et_expr@ e1 = parse_joined(toks, 3, uint(port_i), line_no);
+		et_expr@ e2 = parse_joined(toks, uint(port_i) + 1, uint(as_i), line_no);
+		et_expr@ e3 = parse_joined(toks, uint(as_i) + 1, toks.length(), line_no);
+		if (@e1 == null or @e2 == null or @e3 == null) return idx + 1;
+		n.exprs.insert_last(@e1);
+		n.exprs.insert_last(@e2);
+		n.exprs.insert_last(@e3);
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "start") {
+		if (w.length() < 8 or w[1] != "a" or w[2] != "server" or w[3] != "named") {
+			perr(line_no, "start looks like: start a server named \"my game\" on port 5000.");
+			return idx + 1;
+		}
+		int on_i = find_word(w, "on", 4);
+		if (on_i < 0 or uint(on_i) + 1 >= w.length() or w[uint(on_i) + 1] != "port") {
+			perr(line_no, "start needs the words on port, like: start a server named \"my game\" on port 5000.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_SERVER;
+		n.line = line_no;
+		et_expr@ e1 = parse_joined(toks, 4, uint(on_i), line_no);
+		et_expr@ e2 = parse_joined(toks, uint(on_i) + 2, toks.length(), line_no);
+		if (@e1 == null or @e2 == null) return idx + 1;
+		n.exprs.insert_last(@e1);
+		n.exprs.insert_last(@e2);
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "tell") {
+		uint from = 0;
+		if (w.length() > 3 and w[1] == "the" and w[2] == "room")
+			from = 3;
+		else if (w.length() > 2 and w[1] == "everyone")
+			from = 2;
+		if (from == 0) {
+			perr(line_no, "tell looks like: tell the room \"hello\", or tell everyone \"hello\".");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_TELL;
+		n.line = line_no;
+		@n.expr = parse_joined(toks, from, toks.length(), line_no);
+		if (@n.expr == null) return idx + 1;
+		body_out.insert_last(@n);
 		return idx + 1;
 	}
 
@@ -583,16 +660,26 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 			perr(line_no, "set needs a name before to, like: set score to 0.");
 			return idx + 1;
 		}
+		bool shared_set = false;
+		int name_from = 1;
+		if (to_i > 2 and w[1] == "shared") {
+			shared_set = true;
+			name_from = 2;
+		}
+		if (name_from == to_i) {
+			perr(line_no, "set shared needs a name before to, like: set shared score to 0.");
+			return idx + 1;
+		}
 		if (uint(to_i) + 1 >= toks.length()) {
 			perr(line_no, "set needs a value after to, like: set score to 0.");
 			return idx + 1;
 		}
 		et_node n;
-		n.kind = NK_SET;
+		n.kind = shared_set ? NK_SETSHARED : NK_SET;
 		n.line = line_no;
 		n.name = "";
-		for (int j = 1; j < to_i; j++) {
-			if (j > 1) n.name += " ";
+		for (int j = name_from; j < to_i; j++) {
+			if (j > name_from) n.name += " ";
 			n.name += w[j];
 		}
 		uint rlo = uint(to_i) + 1;
@@ -792,6 +879,25 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	if (first == "keep") {
+		if (w.length() > 2 and w[1] == "shared") {
+			int at_i = find_word(w, "at", 2);
+			if (at_i < 0 or at_i == 2) {
+				perr(line_no, "keep shared looks like: keep shared score at 0.");
+				return idx + 1;
+			}
+			et_node n;
+			n.kind = NK_KEEPSHARED;
+			n.line = line_no;
+			n.name = "";
+			for (int j = 2; j < at_i; j++) {
+				if (j > 2) n.name += " ";
+				n.name += w[j];
+			}
+			@n.expr = parse_joined(toks, uint(at_i) + 1, toks.length(), line_no);
+			if (@n.expr == null) return idx + 1;
+			body_out.insert_last(@n);
+			return idx + 1;
+		}
 		et_node n;
 		n.kind = NK_KEEP;
 		n.line = line_no;
@@ -958,24 +1064,42 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	if (first == "when") {
-		if (w.length() < 6 or w[1] != "the" or w[2] != "key" or w[w.length() - 2] != "is" or w[w.length() - 1] != "pressed") {
-			perr(line_no, "when looks like: when the key space is pressed.");
+		int what = WH_KEY;
+		string wlabel = "when the key";
+		if (w.length() == 6 and w[1] == "the" and w[2] == "room" and w[3] == "hears" and w[4] == "a" and w[5] == "message") {
+			what = WH_MSG;
+			wlabel = "when the room hears a message";
+		} else if (w.length() == 6 and w[1] == "a" and w[2] == "player" and w[3] == "sends" and w[4] == "a" and w[5] == "message") {
+			what = WH_MSG;
+			wlabel = "when a player sends a message";
+		} else if (w.length() == 4 and w[1] == "a" and w[2] == "player" and w[3] == "joins") {
+			what = WH_JOIN;
+			wlabel = "when a player joins";
+		} else if (w.length() == 4 and w[1] == "a" and w[2] == "player" and w[3] == "leaves") {
+			what = WH_LEAVE;
+			wlabel = "when a player leaves";
+		}
+		if (what == WH_KEY and (w.length() < 6 or w[1] != "the" or w[2] != "key" or w[w.length() - 2] != "is" or w[w.length() - 1] != "pressed")) {
+			perr(line_no, "when looks like: when the key space is pressed. Or: when the room hears a message, when a player joins, when a player leaves, when a player sends a message.");
 			return idx + 1;
 		}
 		et_when h;
 		h.line = line_no;
-		for (uint j = 3; j < w.length() - 2; j++) {
-			if (j > 3) h.key += " ";
-			h.key += w[j];
-		}
-		if (h.key == "") {
-			perr(line_no, "when the key ... is pressed needs a key name, like space.");
-			return idx + 1;
+		h.what = what;
+		if (what == WH_KEY) {
+			for (uint j = 3; j < w.length() - 2; j++) {
+				if (j > 3) h.key += " ";
+				h.key += w[j];
+			}
+			if (h.key == "") {
+				perr(line_no, "when the key ... is pressed needs a key name, like space.");
+				return idx + 1;
+			}
 		}
 		array<et_node@> blk;
 		int i = parse_block(lines, idx + 1, blk);
 		if (i < 0) return int(lines.length());
-		require_done(lines, i, "when the key");
+		require_done(lines, i, wlabel);
 		h.body = blk;
 		g_handlers.insert_last(@h);
 		return i + 1;
@@ -1052,7 +1176,7 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	string hint = "";
-	array<string> starters = {"say", "set", "add", "take", "ask", "choose", "if", "otherwise", "repeat", "for", "keep", "stop", "skip", "to", "give", "include", "use", "play", "wait", "when", "pick", "save", "load", "note", "done"};
+	array<string> starters = {"say", "set", "add", "take", "ask", "choose", "if", "otherwise", "repeat", "for", "keep", "stop", "skip", "to", "give", "include", "use", "play", "wait", "when", "pick", "save", "load", "join", "start", "tell", "note", "done"};
 	array<string>@ dkeys = g_defs.get_keys();
 	for (uint k = 0; k < dkeys.length(); k++) starters.insert_last(dkeys[k]);
 	string close = closest_word(first, starters);
@@ -1229,6 +1353,138 @@ string g_sound_folder = "";
 int g_pump = 0;
 int g_depth = 0;
 
+// ---------- online play ----------
+network g_net;
+bool g_net_active = false;
+bool g_is_server = false;
+string g_server_name = "";
+uint g_server_peer = 0;       // client side: the server's peer id
+dictionary g_players;         // server side: peer id as text -> player name
+dictionary g_shared_names;    // names declared with keep shared
+bool g_in_handler = false;
+
+string peer_key(uint p) {
+	return "" + p;
+}
+
+void net_broadcast(const string&in msg) {
+	array<uint64>@ peers = g_net.get_peer_list();
+	for (uint i = 0; i < peers.length(); i++)
+		g_net.send_reliable(peers[i], msg, 0);
+}
+
+void run_when(int what) {
+	for (uint i = 0; i < g_handlers.length(); i++) {
+		if (g_handlers[i].what != what) continue;
+		g_in_handler = true;
+		et_run_body(g_handlers[i].body);
+		g_in_handler = false;
+		if (g_flow == FLOW_STOP or g_flow == FLOW_ERROR) g_flow = FLOW_OK;
+	}
+}
+
+bool have_when(int what) {
+	for (uint i = 0; i < g_handlers.length(); i++)
+		if (g_handlers[i].what == what) return true;
+	return false;
+}
+
+void handle_packet(uint peer, const string&in pkt) {
+	array<string>@ parts = pkt.split("\t");
+	string kind = parts.length() > 0 ? parts[0] : "";
+	if (g_is_server) {
+		if (kind == "join" and parts.length() >= 2) {
+			string nm = parts[1];
+			g_players.set(peer_key(peer), nm);
+			g_net.send_reliable(peer, "welcome\t" + g_server_name, 0);
+			array<string>@ sn = g_shared_names.get_keys();
+			for (uint i = 0; i < sn.length(); i++) {
+				et_value@ v;
+				if (get_var(sn[i], @v))
+					g_net.send_reliable(peer, "set\t" + sn[i] + "\t" + to_text(v), 0);
+			}
+			net_broadcast("joined\t" + nm);
+			set_var("player name", make_text(nm));
+			run_when(WH_JOIN);
+		} else if (kind == "say" and parts.length() >= 2) {
+			string nm = "someone";
+			g_players.get(peer_key(peer), nm);
+			set_var("player name", make_text(nm));
+			set_var("message", make_text(parts[1]));
+			if (have_when(WH_MSG))
+				run_when(WH_MSG);
+			else
+				net_broadcast("msg\t" + nm + "\t" + parts[1]);
+		} else if (kind == "set" and parts.length() >= 3) {
+			set_var(parts[1], make_text(parts[2]));
+			net_broadcast("set\t" + parts[1] + "\t" + parts[2]);
+		}
+		return;
+	}
+	if (kind == "welcome" and parts.length() >= 2) {
+		et_out("You are in " + parts[1] + ".", true);
+	} else if (kind == "joined" and parts.length() >= 2) {
+		set_var("player name", make_text(parts[1]));
+		run_when(WH_JOIN);
+	} else if (kind == "left" and parts.length() >= 2) {
+		set_var("player name", make_text(parts[1]));
+		run_when(WH_LEAVE);
+	} else if (kind == "msg" and parts.length() >= 3) {
+		set_var("player name", make_text(parts[1]));
+		set_var("message", make_text(parts[2]));
+		run_when(WH_MSG);
+	} else if (kind == "set" and parts.length() >= 3) {
+		set_var(parts[1], make_text(parts[2]));
+	}
+}
+
+void net_poll(int timeout_ms) {
+	if (!g_net_active or g_in_handler) {
+		if (timeout_ms > 0) wait(uint(timeout_ms));
+		return;
+	}
+	const network_event@ ev = g_net.request(uint(timeout_ms));
+	while (@ev != null and ev.type != event_none) {
+		if (ev.type == event_receive)
+			handle_packet(ev.peer_id, ev.message);
+		else if (ev.type == event_disconnect) {
+			if (g_is_server) {
+				string nm;
+				if (g_players.get(peer_key(ev.peer_id), nm)) {
+					g_players.delete(peer_key(ev.peer_id));
+					net_broadcast("left\t" + nm);
+					set_var("player name", make_text(nm));
+					run_when(WH_LEAVE);
+				}
+			} else {
+				g_net_active = false;
+				et_out("The connection to the server was lost.", true);
+			}
+		}
+		@ev = g_net.request(0);
+	}
+}
+
+void et_pause(uint64 ms) {
+	while (ms > 0) {
+		uint64 slice = ms > 25 ? 25 : ms;
+		net_poll(int(slice));
+		ms -= slice;
+	}
+}
+
+bool check_port(int line, double pnum) {
+	if (pnum > 65535) {
+		fail(line, "That port is too big. Ports are between 1 and 65535.");
+		return false;
+	}
+	if (pnum < 1) {
+		fail(line, "That port is too small. Ports are between 1 and 65535.");
+		return false;
+	}
+	return true;
+}
+
 void fail(int line, const string&in msg) {
 	if (g_flow == FLOW_ERROR) return;
 	g_flow = FLOW_ERROR;
@@ -1238,6 +1494,7 @@ void fail(int line, const string&in msg) {
 
 void pump() {
 	g_pump++;
+	if (g_net_active and !g_in_handler) net_poll(0);
 	if (g_pump >= 32) {
 		g_pump = 0;
 		wait(1);
@@ -1261,7 +1518,10 @@ et_value@ eval(et_expr@ e, int line_no) {
 		return make_text(e.text);
 	case EX_NAME: {
 		et_value@ v;
-		if (!g_env.get(e.text, @v)) {
+		string nm = e.text;
+		if (!g_env.get(nm, @v) and nm.length() > 4 and nm.substr(0, 4) == "the ")
+			g_env.get(nm.substr(4), @v);
+		if (@v == null) {
 			fail(line_no, "I don't know anything called '" + e.text + "'. Set it first, like: set " + e.text + " to 0.");
 			return make_num(0);
 		}
@@ -1593,7 +1853,106 @@ void et_run_one(et_node@ n) {
 			return;
 		}
 		double secs = to_number(v);
-		if (secs > 0) wait(uint64(secs * 1000));
+		if (secs > 0) et_pause(uint64(secs * 1000));
+		return;
+	}
+	case NK_JOIN: {
+		if (g_net_active) {
+			fail(ln, "you are already connected to a server.");
+			return;
+		}
+		et_value@ hv = eval(n.exprs[0], ln);
+		et_value@ pv = eval(n.exprs[1], ln);
+		et_value@ nv = eval(n.exprs[2], ln);
+		if (g_flow == FLOW_ERROR) return;
+		if (!is_numeric_value(pv)) {
+			fail(ln, "the port needs to be a number, like 5000.");
+			return;
+		}
+		if (!check_port(ln, to_number(pv))) return;
+		if (!g_net.setup_client(2, 1)) {
+			fail(ln, "I could not get the network ready on this computer.");
+			return;
+		}
+		uint64 peer = g_net.connect(to_text(hv), uint16(to_number(pv)));
+		if (peer == 0) {
+			g_net.destroy();
+			fail(ln, "The server can't be reached. Check your internet and try again.");
+			return;
+		}
+		bool ok = false;
+		for (int i = 0; i < 100 and !ok; i++) {
+			const network_event@ ev = g_net.request(50);
+			if (@ev == null) continue;
+			if (ev.type == event_connect) ok = true;
+			if (ev.type == event_disconnect) break;
+		}
+		if (!ok) {
+			g_net.destroy();
+			fail(ln, "The server can't be reached. Check your internet and try again.");
+			return;
+		}
+		g_net_active = true;
+		g_is_server = false;
+		g_server_peer = uint(peer);
+		g_net.send_reliable(g_server_peer, "join\t" + to_text(nv), 0);
+		return;
+	}
+	case NK_SERVER: {
+		if (g_net_active) {
+			fail(ln, "a server is already running here.");
+			return;
+		}
+		et_value@ namev = eval(n.exprs[0], ln);
+		et_value@ pv = eval(n.exprs[1], ln);
+		if (g_flow == FLOW_ERROR) return;
+		if (!is_numeric_value(pv)) {
+			fail(ln, "the port needs to be a number, like 5000.");
+			return;
+		}
+		if (!check_port(ln, to_number(pv))) return;
+		if (!g_net.setup_server(uint16(to_number(pv)), 2, 32)) {
+			fail(ln, "I could not start the server on that port. Maybe another program is using it.");
+			return;
+		}
+		g_net_active = true;
+		g_is_server = true;
+		g_server_name = to_text(namev);
+		et_out("The server " + g_server_name + " is running. Press escape to stop it.", true);
+		return;
+	}
+	case NK_TELL: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		if (!g_net_active) {
+			fail(ln, "you are not connected to a server. Join one first, or start one.");
+			return;
+		}
+		if (g_is_server)
+			net_broadcast("msg\t" + g_server_name + "\t" + to_text(v));
+		else
+			g_net.send_reliable(g_server_peer, "say\t" + to_text(v), 0);
+		return;
+	}
+	case NK_SETSHARED: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		set_var(n.name, @v);
+		if (g_net_active) {
+			if (g_is_server)
+				net_broadcast("set\t" + n.name + "\t" + to_text(v));
+			else
+				g_net.send_reliable(g_server_peer, "set\t" + n.name + "\t" + to_text(v), 0);
+		}
+		return;
+	}
+	case NK_KEEPSHARED: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		set_var(n.name, @v);
+		g_shared_names.set(n.name, true);
+		if (g_net_active and g_is_server)
+			net_broadcast("set\t" + n.name + "\t" + to_text(v));
 		return;
 	}
 	case NK_WAITKEY: {
@@ -1603,7 +1962,7 @@ void et_run_one(et_node@ n) {
 			return;
 		}
 		et_out("Press " + n.text + " to go on.", true);
-		while (!key_pressed(code)) wait(5);
+		while (!key_pressed(code)) et_pause(5);
 		return;
 	}
 	case NK_SAVE: {
@@ -1634,7 +1993,7 @@ string run_menu(const string&in title, array<string>@ labels) {
 	int pos = 0;
 	speak(labels[0], false);
 	while (true) {
-		wait(5);
+		et_pause(5);
 		if (key_pressed(KEY_UP)) {
 			pos = (pos + int(labels.length()) - 1) % int(labels.length());
 			speak(labels[uint(pos)], true);
@@ -1649,25 +2008,41 @@ string run_menu(const string&in title, array<string>@ labels) {
 	return "";
 }
 
-void key_loop() {
+void event_loop() {
 	string names = "";
+	bool any_key = false;
 	for (uint i = 0; i < g_handlers.length(); i++) {
+		if (g_handlers[i].what != WH_KEY) continue;
 		g_handlers[i].code = et_key_code(g_handlers[i].key);
-		if (i > 0) names += ", ";
+		if (any_key) names += ", ";
 		names += g_handlers[i].key;
+		any_key = true;
 	}
-	et_out("Listening for keys: " + names + ". Press escape to stop.", true);
+	if (any_key)
+		et_out("Listening for keys: " + names + ". Press escape to stop.", true);
+	else
+		et_out("Listening. Press escape to stop.", true);
 	while (true) {
-		wait(5);
+		et_pause(5);
 		if (key_pressed(KEY_ESCAPE)) break;
+		if (!any_key and !g_net_active) break;
 		for (uint i = 0; i < g_handlers.length(); i++) {
-			if (g_handlers[i].code >= 0 and key_pressed(g_handlers[i].code)) {
+			if (g_handlers[i].what == WH_KEY and g_handlers[i].code >= 0 and key_pressed(g_handlers[i].code)) {
+				g_in_handler = true;
 				et_run_body(g_handlers[i].body);
+				g_in_handler = false;
 				if (g_flow == FLOW_STOP) { g_flow = FLOW_OK; return; }
 				if (g_flow == FLOW_ERROR) { g_flow = FLOW_OK; }
 				break;
 			}
 		}
+	}
+}
+
+void server_loop() {
+	while (true) {
+		et_pause(10);
+		if (key_pressed(KEY_ESCAPE)) break;
 	}
 }
 
@@ -1741,6 +2116,21 @@ void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
 			break;
 		case NK_PLAY:
 			out_lines.insert_last(pad + "Line " + n.line + ": play the sound " + n.text);
+			break;
+		case NK_JOIN:
+			out_lines.insert_last(pad + "Line " + n.line + ": join a server");
+			break;
+		case NK_SERVER:
+			out_lines.insert_last(pad + "Line " + n.line + ": start a server");
+			break;
+		case NK_TELL:
+			out_lines.insert_last(pad + "Line " + n.line + ": tell the room something");
+			break;
+		case NK_SETSHARED:
+			out_lines.insert_last(pad + "Line " + n.line + ": set shared " + n.name);
+			break;
+		case NK_KEEPSHARED:
+			out_lines.insert_last(pad + "Line " + n.line + ": keep shared " + n.name);
 			break;
 		case NK_WAIT:
 			out_lines.insert_last(pad + "Line " + n.line + ": wait");
@@ -1821,8 +2211,14 @@ void main() {
 	if (g_flow == FLOW_ERROR)
 		wait(4000);
 	stop_all_sounds();
-	if (g_handlers.length() > 0 and g_flow != FLOW_ERROR)
-		key_loop();
+	if (g_flow != FLOW_ERROR) {
+		if (g_is_server and g_net_active)
+			server_loop();
+		else if (g_handlers.length() > 0)
+			event_loop();
+	}
+	if (g_net_active)
+		g_net.destroy();
 	stop_all_sounds();
 	exit();
 }
