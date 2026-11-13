@@ -19,13 +19,16 @@ none, the program still runs and says so once.
 
 import difflib
 import os
+import queue
 import random
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 
-VERSION = "0.1"
+VERSION = "0.3"
 
 
 # ---------------------------------------------------------------
@@ -97,8 +100,6 @@ START_WORDS = [
 
 # Words that are planned but not in version 0.1, so we can say so kindly.
 PLANNED = {
-    "join": "joining servers is planned for a later version. "
-            "Version 0.1 has no online play yet.",
 }
 
 
@@ -121,6 +122,7 @@ class WhenKey:
     def __init__(self, line_no, key):
         self.line_no = line_no
         self.key = key
+        self.what = "key"
         self.body = []
 
 
@@ -289,6 +291,58 @@ class Parser:
             raise TalkError(line_no, "I know the word '%s', but %s"
                             % (first, PLANNED[first]))
 
+        if first == "join":
+            wi, _ = words(toks)
+            if len(wi) < 8 or wi[1:3] != ["server", "ip"]:
+                raise TalkError(line_no, "join looks like: join server ip "
+                                "\"example.com\" port 5000 as player name.")
+            try:
+                port_i = wi.index("port", 3)
+            except ValueError:
+                raise TalkError(line_no, "join needs the word port, like: "
+                                "join server ip \"example.com\" port 5000 "
+                                "as player name.")
+            try:
+                as_i = wi.index("as", port_i + 1)
+            except ValueError:
+                raise TalkError(line_no, "join needs the word as, then your "
+                                "player name, like: join server ip "
+                                "\"example.com\" port 5000 as player name.")
+            host = self.parse_joined(toks[3:port_i])
+            port = self.parse_joined(toks[port_i + 1:as_i])
+            name = self.parse_joined(toks[as_i + 1:])
+            return Cmd("joinserver", line_no, host=host, port=port,
+                       player=name), idx + 1
+
+        if first == "start":
+            wi, _ = words(toks)
+            if len(wi) < 8 or wi[1:4] != ["a", "server", "named"]:
+                raise TalkError(line_no, "start looks like: start a server "
+                                "named \"my game\" on port 5000.")
+            try:
+                on_i = wi.index("on", 4)
+            except ValueError:
+                on_i = -1
+            if on_i == -1 or len(wi) <= on_i + 1 or wi[on_i + 1] != "port":
+                raise TalkError(line_no, "start needs the words on port, "
+                                "like: start a server named \"my game\" "
+                                "on port 5000.")
+            name = self.parse_joined(toks[4:on_i])
+            port = self.parse_joined(toks[on_i + 2:])
+            return Cmd("startserver", line_no, sname=name,
+                       port=port), idx + 1
+
+        if first == "tell":
+            wi, _ = words(toks)
+            if len(wi) > 3 and wi[1:3] == ["the", "room"]:
+                expr = self.parse_joined(toks[3:])
+            elif len(wi) > 2 and wi[1] == "everyone":
+                expr = self.parse_joined(toks[2:])
+            else:
+                raise TalkError(line_no, "tell looks like: tell the room "
+                                "\"hello\", or tell everyone \"hello\".")
+            return Cmd("tell", line_no, expr=expr), idx + 1
+
         if first == "say":
             return Cmd("say", line_no, exprs=self.parse_joined(toks[1:])), idx + 1
 
@@ -300,7 +354,8 @@ class Parser:
             except ValueError:
                 raise TalkError(line_no, "set needs the word to, like: "
                                          "set score to 0.")
-            name = " ".join(wi[1:to_i])
+            shared = wi[1:2] == ["shared"] and to_i > 2
+            name = " ".join(wi[2:to_i]) if shared else " ".join(wi[1:to_i])
             if not name:
                 raise TalkError(line_no, "set needs a name before to, "
                                          "like: set score to 0.")
@@ -308,16 +363,17 @@ class Parser:
             if not rest:
                 raise TalkError(line_no, "set needs a value after to, "
                                          "like: set score to 0.")
+            kind = "setshared" if shared else "set"
             # set pets to a list of "cat", "dog"
             rw = [t.lower() if not q else t for t, q in rest]
             if rw[:3] == ["a", "list", "of"]:
                 items = self.split_items(rest[3:])
-                return Cmd("set", line_no, name=name,
+                return Cmd(kind, line_no, name=name,
                            expr=("list", items)), idx + 1
             if rw[:2] == ["a", "random"]:
-                return Cmd("set", line_no, name=name,
+                return Cmd(kind, line_no, name=name,
                            expr=self.parse_random(rest, line_no)), idx + 1
-            return Cmd("set", line_no, name=name,
+            return Cmd(kind, line_no, name=name,
                        expr=self.parse_joined(rest)), idx + 1
 
         if first in ("add", "take"):
@@ -441,6 +497,18 @@ class Parser:
 
         if first == "keep":
             wi, _ = words(toks)
+            if wi[1:2] == ["shared"]:
+                try:
+                    at_i = wi.index("at", 2)
+                except ValueError:
+                    at_i = -1
+                if at_i <= 2:
+                    raise TalkError(line_no, "keep shared looks like: "
+                                             "keep shared score at 0.")
+                name = " ".join(wi[2:at_i])
+                expr = self.parse_joined(toks[at_i + 1:])
+                return Cmd("keepshared", line_no, name=name,
+                           expr=expr), idx + 1
             if wi[1:2] == ["going"] and wi[2:3] == ["while"]:
                 cond = self.parse_condition(toks[3:], line_no)
             elif wi[1:2] == ["going"]:
@@ -526,18 +594,36 @@ class Parser:
 
         if first == "when":
             wi, _ = words(toks)
-            if wi[1:3] == ["the", "key"] and wi[-2:] == ["is", "pressed"]:
-                key = " ".join(wi[3:-2])
+            net_what = None
+            label = "when the key"
+            if wi == ["when", "the", "room", "hears", "a", "message"]:
+                net_what, label = "msg", "when the room hears a message"
+            elif wi == ["when", "a", "player", "sends", "a", "message"]:
+                net_what, label = "msg", "when a player sends a message"
+            elif wi == ["when", "a", "player", "joins"]:
+                net_what, label = "join", "when a player joins"
+            elif wi == ["when", "a", "player", "leaves"]:
+                net_what, label = "leave", "when a player leaves"
+            if net_what is None:
+                if wi[1:3] == ["the", "key"] and wi[-2:] == ["is", "pressed"]:
+                    key = " ".join(wi[3:-2])
+                else:
+                    raise TalkError(line_no, "when looks like: when the key "
+                                    "space is pressed. Or: when the room "
+                                    "hears a message, when a player joins, "
+                                    "when a player leaves, when a player "
+                                    "sends a message.")
+                if not key:
+                    raise TalkError(line_no, "when the key ... is pressed "
+                                             "needs a key name, like space.")
             else:
-                raise TalkError(line_no, "when looks like: when the key "
-                                         "space is pressed.")
-            if not key:
-                raise TalkError(line_no, "when the key ... is pressed needs "
-                                         "a key name, like space.")
+                key = ""
             body, i = self.parse_block(lines, lo, hi, idx + 1, source)
             h = WhenKey(line_no, key)
+            if net_what is not None:
+                h.what = net_what
             h.body = body
-            self.check_done(lines, i, "when the key")
+            self.check_done(lines, i, label)
             self.program.handlers.append(h)
             return None, i + 1
 
@@ -986,13 +1072,185 @@ class Keys:
         return self.NAMES.get(ch, ch.lower())
 
 
+class NetBox:
+    """Online play for the prototype runner.
+
+    Plain TCP, one text line per message, fields split by tabs.
+    The NVGT runner uses ENet instead, so the two runners cannot play
+    with each other: Python talks to Python, NVGT talks to NVGT.
+    """
+
+    def __init__(self):
+        self.active = False
+        self.is_server = False
+        self.server_name = ""
+        self.sock = None
+        self.clients = {}        # server side: connection -> player name
+        self.shared_names = []
+        self.events = queue.Queue()
+
+    def _reader(self, conn):
+        buf = b""
+        try:
+            while True:
+                data = conn.recv(4096)
+                if not data:
+                    break
+                buf += data
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    self.events.put(("packet", conn,
+                                     line.decode("utf-8", "replace")))
+        except OSError:
+            pass
+        self.events.put(("disconnect", conn, ""))
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+    def _accept_loop(self, srv):
+        while True:
+            try:
+                conn, _addr = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._reader, args=(conn,),
+                             daemon=True).start()
+
+    def start_server(self, name, port, line_no):
+        try:
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind(("", port))
+            srv.listen(16)
+        except OSError:
+            raise TalkError(line_no, "I could not start the server on that "
+                            "port. Maybe another program is using it.")
+        self.active = True
+        self.is_server = True
+        self.server_name = name
+        self.sock = srv
+        threading.Thread(target=self._accept_loop, args=(srv,),
+                         daemon=True).start()
+
+    def join(self, host, port, name, line_no):
+        try:
+            s = socket.create_connection((host, port), timeout=5)
+        except OSError:
+            raise TalkError(line_no, "The server can't be reached. Check "
+                            "your internet and try again.")
+        self.active = True
+        self.is_server = False
+        self.sock = s
+        threading.Thread(target=self._reader, args=(s,), daemon=True).start()
+        self.send("join\t" + name)
+
+    def send(self, msg, conn=None):
+        target = conn if conn is not None else self.sock
+        try:
+            target.sendall(msg.encode("utf-8") + b"\n")
+        except OSError:
+            pass
+
+    def broadcast(self, msg):
+        for conn in list(self.clients):
+            self.send(msg, conn)
+
+
 class Runner:
     def __init__(self, program, soundbox=None):
         self.program = program
         self.env = {}
         self.sound = soundbox or SoundBox()
         self.keys = Keys()
+        self.net = NetBox()
         self.depth = 0
+
+    # ----- online play ---------------------------------------------
+
+    def run_when(self, what):
+        for h in self.program.handlers:
+            if h.what != what:
+                continue
+            try:
+                self.run_body(h.body)
+            except (StopLoop, TalkError) as e:
+                if isinstance(e, TalkError):
+                    print(e)
+
+    def have_when(self, what):
+        return any(h.what == what for h in self.program.handlers)
+
+    def poll_net(self):
+        if not self.net.active:
+            return
+        while True:
+            try:
+                kind, conn, line = self.net.events.get_nowait()
+            except queue.Empty:
+                return
+            if kind == "disconnect":
+                if self.net.is_server:
+                    name = self.net.clients.pop(conn, None)
+                    if name:
+                        self.net.broadcast("left\t" + name)
+                        self.env["player name"] = name
+                        self.run_when("leave")
+                else:
+                    self.net.active = False
+                    print("The connection to the server was lost.")
+                continue
+            parts = line.split("\t")
+            what = parts[0] if parts else ""
+            if self.net.is_server:
+                if what == "join" and len(parts) >= 2:
+                    name = parts[1]
+                    self.net.clients[conn] = name
+                    self.net.send("welcome\t" + self.net.server_name, conn)
+                    for sname in self.net.shared_names:
+                        if sname in self.env:
+                            self.net.send("set\t%s\t%s"
+                                          % (sname, to_text(self.env[sname])),
+                                          conn)
+                    self.net.broadcast("joined\t" + name)
+                    self.env["player name"] = name
+                    self.run_when("join")
+                elif what == "say" and len(parts) >= 2:
+                    name = self.net.clients.get(conn, "someone")
+                    self.env["player name"] = name
+                    self.env["message"] = parts[1]
+                    if self.have_when("msg"):
+                        self.run_when("msg")
+                    else:
+                        self.net.broadcast("msg\t%s\t%s" % (name, parts[1]))
+                elif what == "set" and len(parts) >= 3:
+                    self.env[parts[1]] = parts[2]
+                    self.net.broadcast(line)
+            else:
+                if what == "welcome" and len(parts) >= 2:
+                    print("You are in %s." % parts[1])
+                elif what == "joined" and len(parts) >= 2:
+                    self.env["player name"] = parts[1]
+                    self.run_when("join")
+                elif what == "left" and len(parts) >= 2:
+                    self.env["player name"] = parts[1]
+                    self.run_when("leave")
+                elif what == "msg" and len(parts) >= 3:
+                    self.env["player name"] = parts[1]
+                    self.env["message"] = parts[2]
+                    self.run_when("msg")
+                elif what == "set" and len(parts) >= 3:
+                    self.env[parts[1]] = parts[2]
+
+    def check_port(self, port, line_no):
+        if port > 65535:
+            raise TalkError(line_no, "That port is too big. Ports are "
+                            "between 1 and 65535.")
+        if port < 1:
+            raise TalkError(line_no, "That port is too small. Ports are "
+                            "between 1 and 65535.")
+        return int(port)
 
     # ----- values --------------------------------------------------
 
@@ -1004,10 +1262,12 @@ class Runner:
             return expr[1]
         if kind == "name":
             name = expr[1]
+            if name not in self.env and name.startswith("the "):
+                name = name[4:]
             if name not in self.env:
                 raise TalkError(line_no, "I don't know anything called "
                                 "'%s'. Set it first, like: set %s to 0."
-                                % (name, name))
+                                % (expr[1], expr[1]))
             return self.env[name]
         if kind == "join":
             return "".join(to_text(self.eval(e, line_no)) for e in expr[1])
@@ -1122,6 +1382,7 @@ class Runner:
 
     def run_body(self, body):
         for node in body:
+            self.poll_net()
             self.run_one(node)
 
     def run_one(self, node):
@@ -1232,7 +1493,63 @@ class Runner:
             if secs is None:
                 raise TalkError(ln, "wait needs a number, like: "
                                 "wait 2 seconds.")
-            time.sleep(max(0.0, float(secs)))
+            left = max(0.0, float(secs))
+            while left > 0:
+                slice_ = min(left, 0.05)
+                if self.net.active:
+                    self.poll_net()
+                time.sleep(slice_)
+                left -= slice_
+        elif k == "joinserver":
+            host = to_text(self.eval(node.host, ln))
+            port = to_number(self.eval(node.port, ln))
+            if port is None:
+                raise TalkError(ln, "the port needs to be a number, "
+                                "like 5000.")
+            port = self.check_port(port, ln)
+            if self.net.active:
+                raise TalkError(ln, "you are already connected to a server.")
+            name = to_text(self.eval(node.player, ln))
+            self.net.join(host, port, name, ln)
+        elif k == "startserver":
+            name = to_text(self.eval(node.sname, ln))
+            port = to_number(self.eval(node.port, ln))
+            if port is None:
+                raise TalkError(ln, "the port needs to be a number, "
+                                "like 5000.")
+            port = self.check_port(port, ln)
+            if self.net.active:
+                raise TalkError(ln, "a server is already running here.")
+            self.net.start_server(name, port, ln)
+            print("The server %s is running. Press control and c to stop "
+                  "it." % name)
+        elif k == "tell":
+            value = to_text(self.eval(node.expr, ln))
+            if not self.net.active:
+                raise TalkError(ln, "you are not connected to a server. "
+                                "Join one first, or start one.")
+            if self.net.is_server:
+                self.net.broadcast("msg\t%s\t%s"
+                                   % (self.net.server_name, value))
+            else:
+                self.net.send("say\t" + value)
+        elif k == "setshared":
+            value = self.eval(node.expr, ln)
+            self.env[node.name] = value
+            if self.net.active:
+                packet = "set\t%s\t%s" % (node.name, to_text(value))
+                if self.net.is_server:
+                    self.net.broadcast(packet)
+                else:
+                    self.net.send(packet)
+        elif k == "keepshared":
+            value = self.eval(node.expr, ln)
+            self.env[node.name] = value
+            if node.name not in self.net.shared_names:
+                self.net.shared_names.append(node.name)
+            if self.net.active and self.net.is_server:
+                self.net.broadcast("set\t%s\t%s"
+                                   % (node.name, to_text(value)))
         elif k == "waitkey":
             print("Press %s to go on." % node.key)
             while True:
@@ -1283,7 +1600,30 @@ class Runner:
 
     def run(self):
         self.run_body(self.program.body)
-        if self.program.handlers:
+        if self.net.active and self.net.is_server:
+            try:
+                while True:
+                    self.poll_net()
+                    time.sleep(0.05)
+            except KeyboardInterrupt:
+                pass
+            return
+        any_net = any(h.what != "key" for h in self.program.handlers)
+        any_key = any(h.what == "key" for h in self.program.handlers)
+        if any_net:
+            if any_key:
+                print("Note: in this prototype runner, online handlers "
+                      "and key handlers do not run at the same time. "
+                      "Listening online only. Press control and c to stop.")
+            try:
+                while True:
+                    self.poll_net()
+                    if not self.net.active:
+                        break
+                    time.sleep(0.05)
+            except KeyboardInterrupt:
+                pass
+        elif self.program.handlers:
             self.key_loop()
 
     def key_loop(self):
@@ -1346,6 +1686,16 @@ def describe(body, out, indent=0):
             out.append("%sLine %d: wait" % (pad, ln))
         elif k == "call":
             out.append("%sLine %d: do %s" % (pad, ln, node.defn.name))
+        elif k == "joinserver":
+            out.append("%sLine %d: join a server" % (pad, ln))
+        elif k == "startserver":
+            out.append("%sLine %d: start a server" % (pad, ln))
+        elif k == "tell":
+            out.append("%sLine %d: tell the room something" % (pad, ln))
+        elif k == "setshared":
+            out.append("%sLine %d: set shared %s" % (pad, ln, node.name))
+        elif k == "keepshared":
+            out.append("%sLine %d: keep shared %s" % (pad, ln, node.name))
         else:
             out.append("%sLine %d: %s" % (pad, ln, k))
 
