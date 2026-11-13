@@ -141,6 +141,15 @@ KEYS AND TIME
     play sound "jump.wav"
   done
 
+To catch whichever key is pressed, with or without a time limit:
+
+  wait for a key and keep it as pressed
+  wait 2 seconds for a key and keep it as pressed
+
+The name of the key lands in your name: a letter, a number, space,
+enter, escape, tab, up, down, left or right. If time runs out
+first, the name is empty.
+
 When a program has when-key groups, it listens for keys at the end
 and says so. Escape stops listening. Key names: space, enter,
 escape, tab, up, down, left, right, and any letter or number.

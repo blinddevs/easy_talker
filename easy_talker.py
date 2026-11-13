@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-easy talker runner, version 0.4.
+easy talker runner, version 0.5.
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -577,21 +577,57 @@ class Parser:
             elif rw[hi - 3:hi] == ["in", "the", "middle"]:
                 hi -= 3
             volume = None
+            pitch = None
             for j in range(hi - 1, 4, -1):
                 if rw[j - 1:j + 1] == ["with", "volume"]:
                     volume = self.parse_joined(toks[j + 1:hi])
                     hi = j - 1
                     break
+                if rw[j - 1:j + 1] == ["with", "pitch"]:
+                    pitch = self.parse_joined(toks[j + 1:hi])
+                    hi = j - 1
+                    break
+            if volume is None or pitch is None:
+                for j in range(hi - 1, 4, -1):
+                    if volume is None and rw[j - 1:j + 1] == ["with", "volume"]:
+                        volume = self.parse_joined(toks[j + 1:hi])
+                        hi = j - 1
+                        break
+                    if pitch is None and rw[j - 1:j + 1] == ["with", "pitch"]:
+                        pitch = self.parse_joined(toks[j + 1:hi])
+                        hi = j - 1
+                        break
             if rw[3:hi] == ["on", "repeat"]:
                 repeat = True
             elif hi > 5 and rw[3:5] == ["on", "repeat"] and rw[5] == "as":
                 repeat = True
                 name = " ".join(rw[6:hi])
             return Cmd("play", line_no, file=toks[2][0], repeat=repeat,
-                       name=name, pan=pan, volume=volume), idx + 1
+                       name=name, pan=pan, volume=volume,
+                       pitch=pitch), idx + 1
 
         if first == "wait":
             wi, _ = words(toks)
+            tail = [w.lower() for w, _ in toks]
+            try:
+                ak_i = tail.index("key")
+                has_any_key = (ak_i >= 3 and tail[ak_i - 2:ak_i + 1]
+                               == ["for", "a", "key"])
+            except ValueError:
+                has_any_key = False
+            if has_any_key:
+                expr_hi = ak_i - 2
+                if expr_hi > 1 and tail[expr_hi - 1] in ("second", "seconds"):
+                    expr_hi -= 1
+                expr = (self.parse_expr(toks[1:expr_hi]) if expr_hi > 1
+                        else None)
+                keep_i = find_phrase(tail, [["and", "keep"]], ak_i + 1)
+                if keep_i == -1:
+                    raise TalkError(line_no, "wait for a key needs: and "
+                                             "keep it as a name.")
+                name = self.parse_keep(tail[keep_i:], line_no, "wait")
+                return Cmd("waitanykey", line_no, expr=expr,
+                           name=name), idx + 1
             if wi[1:3] == ["for", "the"] and wi[3:4] == ["key"]:
                 key = " ".join(wi[4:])
                 if not key:
@@ -1084,6 +1120,52 @@ class Keys:
                 return {"[A": "up", "[B": "down", "[C": "right",
                         "[D": "left"}.get(seq, "escape")
             return ch
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    def read_key_timeout(self, seconds):
+        """One key within the time given, or "" when time runs out."""
+        deadline = time.monotonic() + seconds
+        if not self.interactive:
+            ch = sys.stdin.read(1)  # "" at once on end of input
+            return ch
+        if sys.platform.startswith("win"):
+            import msvcrt
+            while time.monotonic() < deadline:
+                if msvcrt.kbhit():
+                    ch = msvcrt.getwch()
+                    if ch in ("\x00", "\xe0"):
+                        ch2 = msvcrt.getwch()
+                        return {"H": "up", "P": "down", "K": "left",
+                                "M": "right"}.get(ch2, "")
+                    return ch
+                time.sleep(0.02)
+            return ""
+        import select
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setraw(fd)
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return ""
+                ready, _, _ = select.select([fd], [], [], min(left, 0.05))
+                if not ready:
+                    continue
+                ch = sys.stdin.read(1)
+                if ch == "\x1b":
+                    left = deadline - time.monotonic()
+                    ready, _, _ = select.select([fd], [], [],
+                                                min(max(left, 0), 0.05))
+                    if ready:
+                        seq = sys.stdin.read(2)
+                        return {"[A": "up", "[B": "down", "[C": "right",
+                                "[D": "left"}.get(seq, "escape")
+                    return "escape"
+                return ch
         finally:
             termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
@@ -1581,6 +1663,21 @@ class Runner:
             while True:
                 if self.keys.key_name(self.keys.read_key()) == node.key:
                     break
+        elif k == "waitanykey":
+            timeout = None
+            if node.expr is not None:
+                timeout = to_number(self.eval(node.expr, ln))
+                if timeout is None:
+                    raise TalkError(ln, "wait for a key needs a number of "
+                                    "seconds, like: wait 2 seconds for a "
+                                    "key and keep it as pressed.")
+            if timeout is None:
+                ch = self.keys.read_key()
+                self.env[node.name] = self.keys.key_name(ch)
+            else:
+                ch = self.keys.read_key_timeout(float(timeout))
+                self.env[node.name] = "" if ch == "" else \
+                    self.keys.key_name(ch)
         elif k == "save":
             value = self.env.get(node.name)
             if value is None:

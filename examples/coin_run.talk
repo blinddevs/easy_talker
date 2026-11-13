@@ -1,0 +1,39 @@
+note Coin run: a coin rings on the left, in the middle or on the
+note right. Press the left, up or right arrow to match where it
+note rang before time runs out. Escape stops early. 30 seconds.
+note Needs the sounds folder.
+
+use folder "sounds"
+set score to 0
+set finish to the clock plus 30
+
+say "Coins! Press left, up or right to match the coin. Go!"
+keep going while the clock is less than finish
+  pick a random number from 1 to 3 and keep it as side
+  if side is 1
+    play sound "coin.wav" on the left
+    set needed to "left"
+  done
+  if side is 2
+    play sound "coin.wav"
+    set needed to "up"
+  done
+  if side is 3
+    play sound "coin.wav" on the right
+    set needed to "right"
+  done
+  wait 2 seconds for a key and keep it as pressed
+  if pressed is "escape"
+    stop
+  done
+  if pressed is needed
+    play sound "win.wav"
+    add 1 to score
+    say "Got it! That makes " and score
+  otherwise
+    play sound "drum.wav"
+    say "Missed."
+  done
+done
+
+say "Time! You caught " and score and " coins."

@@ -1,5 +1,21 @@
 EASY TALKER CHANGELOG
 
+Version 0.5, November 14, 2026
+
+- wait for a key and keep it as pressed: catches whichever key is
+  pressed, optionally with a time limit (wait 2 seconds for a key
+  ...). The key's name lands in your name; empty if time ran out.
+  Opens the door to timed keyboard games.
+- Sounds can change pitch: with pitch 50 to 400 (100 is normal).
+  NVGT runner only, like volume and pan.
+- New example game: coin_run.talk. A coin rings left, middle or
+  right; press the matching arrow in time. Shows pan, the clock
+  and wait-for-a-key together.
+- Tested on Linux: both runners compile and pass --check on all
+  17 examples; the timeout path of wait-for-a-key is run-tested;
+  real key presses, pitch and pan still need a Windows machine
+  with sound.
+
 Version 0.4, November 14, 2026
 
 - the clock: seconds since the program started, for timers and

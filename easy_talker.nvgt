@@ -1,4 +1,4 @@
-// easy talker runner in NVGT, version 0.4.
+// easy talker runner in NVGT, version 0.5.
 // Runs .talk programs: plain English sentences, one action per line,
 // groups end with "done". Made for blind beginners building audio games.
 // Usage: easy_talker.exe game.talk   or   easy_talker.exe --check game.talk
@@ -153,6 +153,7 @@ const int NK_SERVER = 24;
 const int NK_SETSHARED = 25;
 const int NK_KEEPSHARED = 26;
 const int NK_STOPALLSND = 27;
+const int NK_WAITANYKEY = 28;
 
 // when-handler event kinds
 const int WH_KEY = 0;
@@ -1028,6 +1029,22 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 					hi = j - 1;
 					break;
 				}
+				if (w[j - 1] == "with" and w[j] == "pitch") {
+					@n.expr2 = parse_joined(toks, j + 1, hi, line_no);
+					if (@n.expr2 == null) return idx + 1;
+					hi = j - 1;
+					break;
+				}
+			}
+			if (hi > 5 and @n.expr2 == null) {
+				for (uint j = hi - 1; j > 4; j--) {
+					if (w[j - 1] == "with" and w[j] == "volume") {
+						@n.expr = parse_joined(toks, j + 1, hi, line_no);
+						if (@n.expr == null) return idx + 1;
+						hi = j - 1;
+						break;
+					}
+				}
 			}
 		}
 		if (hi > 3 and w[3] == "on" and w[hi - 2] == "repeat" and w[hi - 1] == "as") {
@@ -1050,6 +1067,28 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	if (first == "wait") {
 		et_node n;
 		n.line = line_no;
+		array<string> keyph = {"for", "a", "key"};
+		int ak_i = find_phrase(w, keyph, 1);
+		if (ak_i >= 0) {
+			n.kind = NK_WAITANYKEY;
+			uint expr_hi = uint(ak_i);
+			if (expr_hi > 1 and (w[expr_hi - 1] == "seconds" or w[expr_hi - 1] == "second"))
+				expr_hi--;
+			if (expr_hi > 1) {
+				@n.expr = parse_expr_range(toks, 1, expr_hi, line_no);
+				if (@n.expr == null) return idx + 1;
+			}
+			array<string> keepph = {"and", "keep"};
+			int keep_i = find_phrase(w, keepph, uint(ak_i) + 3);
+			if (keep_i < 0) {
+				perr(line_no, "wait for a key needs: and keep it as a name.");
+				return idx + 1;
+			}
+			n.name = parse_keep_name(w, uint(keep_i), line_no);
+			if (n.name == "") return idx + 1;
+			body_out.insert_last(@n);
+			return idx + 1;
+		}
 		if (w.length() > 4 and w[1] == "for" and w[2] == "the" and w[3] == "key") {
 			n.kind = NK_WAITKEY;
 			for (uint j = 4; j < w.length(); j++) {
@@ -1631,6 +1670,41 @@ bool eval_cond(et_cond@ c, int line_no) {
 	return false;
 }
 
+string key_name_of(int code) {
+	if (code >= KEY_A and code <= KEY_Z) {
+		string alpha = "abcdefghijklmnopqrstuvwxyz";
+		return alpha.substr(uint(code - KEY_A), 1);
+	}
+	if (code >= KEY_1 and code <= KEY_9) return "" + (code - KEY_1 + 1);
+	if (code == KEY_0) return "0";
+	if (code == KEY_SPACE) return "space";
+	if (code == KEY_RETURN) return "enter";
+	if (code == KEY_ESCAPE) return "escape";
+	if (code == KEY_TAB) return "tab";
+	if (code == KEY_UP) return "up";
+	if (code == KEY_DOWN) return "down";
+	if (code == KEY_LEFT) return "left";
+	if (code == KEY_RIGHT) return "right";
+	return "";
+}
+
+int any_key_pressed() {
+	for (int c = KEY_A; c <= KEY_Z; c++)
+		if (key_pressed(c)) return c;
+	for (int c = KEY_1; c <= KEY_9; c++)
+		if (key_pressed(c)) return c;
+	if (key_pressed(KEY_0)) return KEY_0;
+	if (key_pressed(KEY_SPACE)) return KEY_SPACE;
+	if (key_pressed(KEY_RETURN)) return KEY_RETURN;
+	if (key_pressed(KEY_ESCAPE)) return KEY_ESCAPE;
+	if (key_pressed(KEY_TAB)) return KEY_TAB;
+	if (key_pressed(KEY_UP)) return KEY_UP;
+	if (key_pressed(KEY_DOWN)) return KEY_DOWN;
+	if (key_pressed(KEY_LEFT)) return KEY_LEFT;
+	if (key_pressed(KEY_RIGHT)) return KEY_RIGHT;
+	return -1;
+}
+
 int et_key_code(const string&in rawname) {
 	string name = rawname.lower().trim_whitespace();
 	if (name == "space") return KEY_SPACE;
@@ -1850,13 +1924,22 @@ void et_run_one(et_node@ n) {
 		}
 		if (n.pan != 0)
 			s.set_pan(-100.0f * float(n.pan));
+		double vnum = 0;
 		if (@n.expr != null) {
 			et_value@ vol = eval(n.expr, ln);
 			if (g_flow == FLOW_ERROR) return;
-			double vnum = to_number(vol);
+			vnum = to_number(vol);
 			if (vnum < 0) vnum = 0;
 			if (vnum > 100) vnum = 100;
 			s.set_volume(float(vnum));
+		}
+		if (@n.expr2 != null) {
+			et_value@ pit = eval(n.expr2, ln);
+			if (g_flow == FLOW_ERROR) return;
+			double pnum = to_number(pit);
+			if (pnum < 10) pnum = 10;
+			if (pnum > 400) pnum = 400;
+			s.set_pitch(float(pnum));
 		}
 		if (n.flag) {
 			s.play_looped();
@@ -2002,6 +2085,31 @@ void et_run_one(et_node@ n) {
 		et_out("Press " + n.text + " to go on.", true);
 		while (!key_pressed(code)) et_pause(5);
 		return;
+	}
+	case NK_WAITANYKEY: {
+		double timeout = -1;
+		if (@n.expr != null) {
+			et_value@ v = eval(n.expr, ln);
+			if (g_flow == FLOW_ERROR) return;
+			if (!is_numeric_value(v)) {
+				fail(ln, "wait for a key needs a number of seconds, like: wait 2 seconds for a key and keep it as pressed.");
+				return;
+			}
+			timeout = to_number(v);
+		}
+		uint64 started = ticks();
+		while (true) {
+			et_pause(5);
+			int code = any_key_pressed();
+			if (code >= 0) {
+				set_var(n.name, make_text(key_name_of(code)));
+				return;
+			}
+			if (timeout >= 0 and ticks() - started > uint64(timeout * 1000)) {
+				set_var(n.name, make_text(""));
+				return;
+			}
+		}
 	}
 	case NK_SAVE: {
 		et_value@ v;
