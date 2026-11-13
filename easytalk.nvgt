@@ -1,0 +1,1828 @@
+// EasyTalk runner in NVGT, version 0.1.
+// Runs .talk programs: plain English sentences, one action per line,
+// groups end with "done". Made for blind beginners building audio games.
+// Usage: easytalk.exe game.talk   or   easytalk.exe --check game.talk
+//        or   easytalk.exe --read game.talk
+
+#include "speech.nvgt"
+
+// ---------- values ----------
+const int V_NUM = 0;
+const int V_TEXT = 1;
+const int V_LIST = 2;
+
+class et_value {
+	int kind = V_NUM;
+	double num = 0;
+	string text;
+	array<et_value@> items;
+}
+
+et_value@ make_num(double n) {
+	et_value v;
+	v.kind = V_NUM;
+	v.num = n;
+	return @v;
+}
+
+et_value@ make_text(const string&in t) {
+	et_value v;
+	v.kind = V_TEXT;
+	v.text = t;
+	return @v;
+}
+
+et_value@ make_list(array<et_value@>@ list) {
+	et_value v;
+	v.kind = V_LIST;
+	v.items = list;
+	return @v;
+}
+
+bool is_number_string(const string&in s) {
+	string t = s.trim_whitespace();
+	if (t.length() == 0) return false;
+	uint start = 0;
+	if (t.substr(0, 1) == "-") { // minus sign
+		if (t.length() == 1) return false;
+		start = 1;
+	}
+	bool dot = false;
+	bool digit = false;
+	for (uint i = start; i < t.length(); i++) {
+		string c = t.substr(i, 1);
+		if (c >= "0" and c <= "9") { digit = true; continue; }
+		if (c == "." and !dot) { dot = true; continue; }
+		return false;
+	}
+	return digit;
+}
+
+double to_number(et_value@ v) {
+	if (@v == null) return 0;
+	if (v.kind == V_NUM) return v.num;
+	if (v.kind == V_TEXT and is_number_string(v.text))
+		return parse_double(v.text.trim_whitespace());
+	return 0;
+}
+
+bool is_numeric_value(et_value@ v) {
+	if (@v == null) return false;
+	if (v.kind == V_NUM) return true;
+	return v.kind == V_TEXT and is_number_string(v.text);
+}
+
+string num_to_text(double v) {
+	if (v == floor(v) and v < 9007199254740992 and v > -9007199254740992)
+		return string(int64(v));
+	return string(v);
+}
+
+string to_text(et_value@ v) {
+	if (@v == null) return "";
+	if (v.kind == V_NUM) return num_to_text(v.num);
+	if (v.kind == V_LIST) {
+		string result = "";
+		for (uint i = 0; i < v.items.length(); i++) {
+			if (i > 0) result += ", ";
+			result += to_text(v.items[i]);
+		}
+		return result;
+	}
+	return v.text;
+}
+
+bool truthy(et_value@ v) {
+	if (@v == null) return false;
+	if (v.kind == V_NUM) return v.num != 0;
+	if (v.kind == V_LIST) return v.items.length() > 0;
+	string t = v.text.trim_whitespace().lower();
+	return t != "" and t != "no" and t != "false" and t != "0";
+}
+
+// ---------- expressions ----------
+const int EX_NUM = 0;
+const int EX_TEXT = 1;
+const int EX_NAME = 2;
+const int EX_JOIN = 3;
+const int EX_LIST = 4;
+const int EX_RANDOM = 5;
+const int EX_MATH = 6;
+
+class et_expr {
+	int kind = EX_NUM;
+	double num = 0;
+	string text;
+	string op;
+	et_expr@ left;
+	et_expr@ right;
+	array<et_expr@> items;
+}
+
+class et_cond {
+	et_expr@ left;
+	et_expr@ right;
+	string op = "truthy";
+}
+
+// ---------- nodes ----------
+const int NK_SAY = 1;
+const int NK_SET = 2;
+const int NK_ADD = 3;
+const int NK_TAKE = 4;
+const int NK_ASK = 5;
+const int NK_MENU = 6;
+const int NK_IF = 7;
+const int NK_REPEAT = 8;
+const int NK_FOR = 9;
+const int NK_KEEP = 10;
+const int NK_STOP = 11;
+const int NK_SKIP = 12;
+const int NK_GIVE = 13;
+const int NK_CALL = 14;
+const int NK_USEFOLDER = 15;
+const int NK_PLAY = 16;
+const int NK_STOPSND = 17;
+const int NK_WAIT = 18;
+const int NK_WAITKEY = 19;
+const int NK_SAVE = 20;
+const int NK_LOAD = 21;
+
+class et_def {
+	array<string> pattern;
+	array<et_node@> body;
+	int line = 0;
+}
+
+class et_node {
+	int kind = 0;
+	int line = 0;
+	string name;
+	string name2;
+	string text;
+	bool flag = false;
+	et_expr@ expr;
+	et_expr@ expr2;
+	et_cond@ cond;
+	array<et_expr@> exprs;
+	array<string> names;      // call argument names, matched to exprs
+	array<et_cond@> conds;    // if branches
+	array<et_node@> children; // if branch bodies (one block each) or main body
+	array<et_node@> other;    // otherwise body
+	et_def@ defn;             // for calls
+	string keep;              // keep-the-answer name for calls
+}
+
+class et_when {
+	string key;
+	int code = -1;
+	array<et_node@> body;
+	int line = 0;
+}
+
+class et_token {
+	string text;
+	bool quoted = false;
+}
+
+// ---------- parser state ----------
+array<string> g_errors;
+dictionary g_defs;
+array<et_when@> g_handlers;
+dictionary g_included;
+string g_base_dir = ".";
+
+void perr(int line, const string&in msg) {
+	g_errors.insert_last("Line " + line + ": " + msg);
+}
+
+// ---------- tokenizer ----------
+bool tokenize(const string&in line, int line_no, array<et_token@>&out toks) {
+	toks.resize(0);
+	uint i = 0;
+	uint n = line.length();
+	while (i < n) {
+		string ch = line.substr(i, 1);
+		if (ch == " " or ch == "\t") { i++; continue; }
+		if (ch == "\"") { // quote
+			uint j = i + 1;
+			while (j < n and line.substr(j, 1) != "\"") j++;
+			if (j >= n) {
+				perr(line_no, "This quote is never closed. Add a second \" at the end of your text.");
+				return false;
+			}
+			et_token t;
+			t.text = line.substr(i + 1, j - i - 1);
+			t.quoted = true;
+			toks.insert_last(@t);
+			i = j + 1;
+			continue;
+		}
+		uint j = i;
+		while (j < n and line.substr(j, 1) != " " and line.substr(j, 1) != "\t" and line.substr(j, 1) != "\"") j++;
+		et_token t;
+		t.text = line.substr(i, j - i);
+		t.quoted = false;
+		toks.insert_last(@t);
+		i = j;
+	}
+	return true;
+}
+
+string tok_lower(et_token@ t) {
+	if (t.quoted) return t.text;
+	return t.text.lower();
+}
+
+void tok_words(array<et_token@>@ toks, array<string>&out w) {
+	w.resize(0);
+	for (uint i = 0; i < toks.length(); i++)
+		w.insert_last(tok_lower(toks[i]));
+}
+
+bool word_is(array<et_token@>@ toks, uint i, const string&in s) {
+	if (i >= toks.length()) return false;
+	if (toks[i].quoted) return false;
+	return toks[i].text.lower() == s;
+}
+
+int find_word(array<string>@ w, const string&in s, uint start = 0) {
+	for (uint i = start; i < w.length(); i++)
+		if (w[i] == s) return int(i);
+	return -1;
+}
+
+int find_phrase(array<string>@ w, array<string>@ ph, uint start = 0) {
+	for (uint i = start; i + ph.length() <= w.length(); i++) {
+		bool ok = true;
+		for (uint j = 0; j < ph.length(); j++)
+			if (w[i + j] != ph[j]) { ok = false; break; }
+		if (ok) return int(i);
+	}
+	return -1;
+}
+
+// ---------- expression parsing ----------
+
+et_expr@ parse_random_expr(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
+	// expects: a random number from <e> to <e> (stops before "and keep")
+	array<string> w;
+	tok_words(toks, w);
+	if (hi - lo < 6 or w[lo] != "a" or w[lo + 1] != "random" or w[lo + 2] != "number") {
+		perr(line_no, "random looks like: a random number from 1 to 10.");
+		return null;
+	}
+	int from_i = find_word(w, "from", lo + 3);
+	if (from_i < 0 or uint(from_i) >= hi) {
+		perr(line_no, "random needs the word from, like: a random number from 1 to 10.");
+		return null;
+	}
+	int to_i = find_word(w, "to", uint(from_i) + 1);
+	if (to_i < 0 or uint(to_i) >= hi) {
+		perr(line_no, "random needs the word to, like: a random number from 1 to 10.");
+		return null;
+	}
+	et_expr e;
+	e.kind = EX_RANDOM;
+	@e.left = parse_expr_range(toks, uint(from_i) + 1, uint(to_i), line_no);
+	@e.right = parse_expr_range(toks, uint(to_i) + 1, hi, line_no);
+	if (@e.left == null or @e.right == null) return null;
+	return @e;
+}
+
+et_expr@ et_parse_term(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
+	if (lo >= hi) {
+		perr(line_no, "something is missing here.");
+		return null;
+	}
+	array<string> w;
+	tok_words(toks, w);
+	if (hi - lo >= 2 and w[lo] == "a" and w[lo + 1] == "random")
+		return parse_random_expr(toks, lo, hi, line_no);
+	et_expr e;
+	if (hi - lo == 1) {
+		if (toks[lo].quoted) {
+			e.kind = EX_TEXT;
+			e.text = toks[lo].text;
+			return @e;
+		}
+		string lw = toks[lo].text.lower();
+		if (is_number_string(lw)) {
+			e.kind = EX_NUM;
+			e.num = parse_double(lw);
+			return @e;
+		}
+		e.kind = EX_NAME;
+		e.text = lw;
+		return @e;
+	}
+	// multiword name
+	string nm = "";
+	for (uint i = lo; i < hi; i++) {
+		if (i > lo) nm += " ";
+		nm += w[i];
+	}
+	e.kind = EX_NAME;
+	e.text = nm;
+	return @e;
+}
+
+bool is_math_word(const string&in w) {
+	return w == "plus" or w == "+" or w == "minus" or w == "-" or
+		w == "times" or w == "*" or w == "multiplied" or w == "divided" or w == "/";
+}
+
+string math_op_of(const string&in w) {
+	if (w == "plus" or w == "+") return "+";
+	if (w == "minus" or w == "-") return "-";
+	if (w == "times" or w == "*" or w == "multiplied") return "*";
+	return "/";
+}
+
+et_expr@ parse_expr_range(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
+	// math expression: terms joined by plus/minus/times/divided by or symbols
+	array<uint> bounds;
+	array<string> ops;
+	uint start = lo;
+	uint i = lo;
+	while (i < hi) {
+		string w = tok_lower(toks[i]);
+		if (!toks[i].quoted and w == "by") { i++; continue; }
+		if (!toks[i].quoted and is_math_word(w) and w != "add") {
+			if (w == "-" and i == start) { i++; continue; } // leading minus
+			bounds.insert_last(start);
+			bounds.insert_last(i);
+			ops.insert_last(math_op_of(w));
+			start = i + 1;
+		}
+		i++;
+	}
+	if (ops.length() == 0)
+		return et_parse_term(toks, lo, hi, line_no);
+	// bounds holds (term_start, op_index) pairs; op k joins term k and k+1
+	et_expr@ acc = et_parse_term(toks, bounds[0], bounds[1], line_no);
+	if (@acc == null) return null;
+	for (uint k = 0; k < ops.length(); k++) {
+		uint tstart = bounds[2 * k + 1] + 1;
+		uint tend = hi;
+		if (k + 1 < ops.length())
+			tend = bounds[2 * (k + 1) + 1];
+		et_expr@ rhs = et_parse_term(toks, tstart, tend, line_no);
+		if (@rhs == null) return null;
+		et_expr e;
+		e.kind = EX_MATH;
+		e.op = ops[k];
+		@e.left = @acc;
+		@e.right = @rhs;
+		@acc = @e;
+	}
+	return @acc;
+}
+
+et_expr@ parse_joined(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
+	// one or more expressions joined by "and" or "with"
+	array<uint> bounds;
+	uint start = lo;
+	for (uint i = lo; i < hi; i++) {
+		string w = tok_lower(toks[i]);
+		if (!toks[i].quoted and (w == "and" or w == "with")) {
+			if (i > start) {
+				bounds.insert_last(start);
+				bounds.insert_last(i);
+			}
+			start = i + 1;
+		}
+	}
+	if (start < hi) {
+		bounds.insert_last(start);
+		bounds.insert_last(hi);
+	}
+	if (bounds.length() == 0) {
+		perr(line_no, "something is missing here.");
+		return null;
+	}
+	if (bounds.length() == 2)
+		return parse_expr_range(toks, bounds[0], bounds[1], line_no);
+	et_expr e;
+	e.kind = EX_JOIN;
+	for (uint k = 0; k + 1 < bounds.length(); k += 2) {
+		et_expr@ part = parse_expr_range(toks, bounds[k], bounds[k + 1], line_no);
+		if (@part == null) return null;
+		e.items.insert_last(@part);
+	}
+	return @e;
+}
+
+bool parse_items(array<et_token@>@ toks, uint lo, uint hi, int line_no, array<et_expr@>&out items) {
+	// comma / and separated items, e.g. menu choices or list entries
+	items.resize(0);
+	uint start = lo;
+	uint i = lo;
+	while (i <= hi) {
+		bool sep = false;
+		uint end = i;
+		if (i == hi) {
+			sep = true;
+		} else {
+			string w = tok_lower(toks[i]);
+			if (!toks[i].quoted and (w == "and" or w == ",")) {
+				sep = true;
+				end = i;
+			} else if (!toks[i].quoted and w.length() > 1 and toks[i].text.ends_with(",")) {
+				// a token with the comma attached, like cat,
+				toks[i].text = toks[i].text.substr(0, toks[i].text.length() - 1);
+				sep = true;
+				end = i + 1;
+			}
+		}
+		if (!sep) { i++; continue; }
+		if (end > start) {
+			et_expr@ e = parse_expr_range(toks, start, end, line_no);
+			if (@e == null) return false;
+			items.insert_last(@e);
+		}
+		i = (end > i) ? end : i + 1;
+		start = i;
+	}
+	return true;
+}
+
+et_cond@ parse_condition(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
+	array<string> w;
+	tok_words(toks, w);
+	array<string> ph;
+	// longest phrases first
+	array<array<string>> phrases;
+	phrases.insert_last({"is", "more", "than"});
+	phrases.insert_last({"is", "less", "than"});
+	phrases.insert_last({"is", "at", "least"});
+	phrases.insert_last({"is", "at", "most"});
+	phrases.insert_last({"is", "not"});
+	phrases.insert_last({"is"});
+	phrases.insert_last({"equals"});
+	phrases.insert_last({"="});
+	phrases.insert_last({">"});
+	phrases.insert_last({"<"});
+	int idx = -1;
+	uint plen = 0;
+	string opname = "";
+	for (uint p = 0; p < phrases.length(); p++) {
+		array<string>@ ph2 = @phrases[p];
+		int f = find_phrase(w, ph2, lo);
+		if (f >= 0 and uint(f) + ph2.length() <= hi) {
+			idx = f;
+			plen = ph2.length();
+			opname = "";
+			for (uint j = 0; j < ph2.length(); j++) {
+				if (j > 0) opname += " ";
+				opname += ph2[j];
+			}
+			break;
+		}
+	}
+	et_cond c;
+	if (idx < 0) {
+		@c.left = parse_expr_range(toks, lo, hi, line_no);
+		c.op = "truthy";
+		if (@c.left == null) return null;
+		return @c;
+	}
+	@c.left = parse_expr_range(toks, lo, uint(idx), line_no);
+	@c.right = parse_expr_range(toks, uint(idx) + plen, hi, line_no);
+	c.op = opname;
+	if (@c.left == null or @c.right == null) return null;
+	return @c;
+}
+
+string parse_keep_name(array<string>@ w, uint from, int line_no) {
+	// from points at "and": and keep the answer as name / and keep it as name
+	uint i = from;
+	if (i + 1 < w.length() and w[i] == "and" and w[i + 1] == "keep") i += 2;
+	else return "";
+	if (i + 2 < w.length() and w[i] == "the" and (w[i + 1] == "answer" or w[i + 1] == "choice") and w[i + 2] == "as") i += 3;
+	else if (i + 1 < w.length() and w[i] == "it" and w[i + 1] == "as") i += 2;
+	else {
+		perr(line_no, "this needs: and keep the answer as a name.");
+		return "";
+	}
+	if (i >= w.length()) {
+		perr(line_no, "keep needs a name after as.");
+		return "";
+	}
+	string nm = "";
+	for (uint j = i; j < w.length(); j++) {
+		if (j > i) nm += " ";
+		nm += w[j];
+	}
+	return nm;
+}
+
+// ---------- command parsing ----------
+
+array<et_node@> g_root;
+
+int parse_block(array<string>@ lines, int start, array<et_node@>&out body) {
+	// parses until done or otherwise; returns the terminator's line index,
+	// or -1 when the file ends first
+	body.resize(0);
+	int i = start;
+	int hi = int(lines.length());
+	while (i < hi) {
+		string text = lines[i].trim_whitespace();
+		if (text == "") { i++; continue; }
+		array<et_token@> toks;
+		if (!tokenize(text, i + 1, toks)) { i++; continue; }
+		string first = tok_lower(toks[0]);
+		if (first == "done" or first == "otherwise")
+			return i;
+		if (first == "note") { i++; continue; }
+		i = parse_one(lines, i, body);
+	}
+	perr(hi, "A group starting here never ends. Every group needs the word done on its own line.");
+	return -1;
+}
+
+void require_done(array<string>@ lines, int i, const string&in what) {
+	array<et_token@> toks;
+	tokenize(lines[i].trim_whitespace(), i + 1, toks);
+	if (toks.length() == 0 or tok_lower(toks[0]) != "done")
+		perr(i + 1, "'otherwise' only belongs to an if group. A " + what + " group ends with done.");
+}
+
+int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
+	int line_no = idx + 1;
+	array<et_token@> toks;
+	if (!tokenize(lines[idx].trim_whitespace(), line_no, toks))
+		return idx + 1;
+	array<string> w;
+	tok_words(toks, w);
+	string first = w[0];
+
+	if (first == "join") {
+		perr(line_no, "I know the word 'join', but joining servers is planned for a later version. Version 0.1 has no online play yet.");
+		return idx + 1;
+	}
+
+	if (first == "say") {
+		et_node n;
+		n.kind = NK_SAY;
+		n.line = line_no;
+		@n.expr = parse_joined(toks, 1, toks.length(), line_no);
+		if (@n.expr == null) return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "set") {
+		int to_i = find_word(w, "to", 1);
+		if (to_i < 0) {
+			perr(line_no, "set needs the word to, like: set score to 0.");
+			return idx + 1;
+		}
+		if (to_i == 1) {
+			perr(line_no, "set needs a name before to, like: set score to 0.");
+			return idx + 1;
+		}
+		if (uint(to_i) + 1 >= toks.length()) {
+			perr(line_no, "set needs a value after to, like: set score to 0.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_SET;
+		n.line = line_no;
+		n.name = "";
+		for (int j = 1; j < to_i; j++) {
+			if (j > 1) n.name += " ";
+			n.name += w[j];
+		}
+		uint rlo = uint(to_i) + 1;
+		if (rlo + 2 < toks.length() and w[rlo] == "a" and w[rlo + 1] == "list" and w[rlo + 2] == "of") {
+			et_expr e;
+			e.kind = EX_LIST;
+			if (!parse_items(toks, rlo + 3, toks.length(), line_no, e.items))
+				return idx + 1;
+			@n.expr = @e;
+		} else if (rlo + 1 < toks.length() and w[rlo] == "a" and w[rlo + 1] == "random") {
+			@n.expr = parse_random_expr(toks, rlo, toks.length(), line_no);
+			if (@n.expr == null) return idx + 1;
+		} else {
+			@n.expr = parse_joined(toks, rlo, toks.length(), line_no);
+			if (@n.expr == null) return idx + 1;
+		}
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "add" or first == "take") {
+		string link = first == "add" ? "to" : "from";
+		int li = find_word(w, link, 1);
+		if (li < 0) {
+			perr(line_no, first + " needs the word " + link + ", like: " + first + " 10 " + link + " score.");
+			return idx + 1;
+		}
+		if (uint(li) + 1 >= toks.length()) {
+			perr(line_no, first + " needs a name after " + link + ".");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = first == "add" ? NK_ADD : NK_TAKE;
+		n.line = line_no;
+		@n.expr = parse_joined(toks, 1, uint(li), line_no);
+		if (@n.expr == null) return idx + 1;
+		n.name = "";
+		for (uint j = uint(li) + 1; j < toks.length(); j++) {
+			if (j > uint(li) + 1) n.name += " ";
+			n.name += w[j];
+		}
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "ask") {
+		uint p = 1;
+		bool yesno = false;
+		if (p + 2 < toks.length() and w[p] == "yes" and w[p + 1] == "or" and w[p + 2] == "no") {
+			yesno = true;
+			p += 3;
+		}
+		if (p >= toks.length() or !toks[p].quoted) {
+			perr(line_no, "ask needs a question in quotes, like: ask \"Ready?\" and keep the answer as reply.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_ASK;
+		n.line = line_no;
+		n.text = toks[p].text;
+		n.flag = yesno;
+		n.name = parse_keep_name(w, p + 1, line_no);
+		if (n.name == "") return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "choose") {
+		if (toks.length() < 5 or w[1] != "from" or w[2] != "a" or w[3] != "menu") {
+			perr(line_no, "choose looks like this: choose from a menu \"Main menu\" with \"Play\", \"Quit\" and keep the choice as pick.");
+			return idx + 1;
+		}
+		if (!toks[4].quoted) {
+			perr(line_no, "the menu name needs quotes, like \"Main menu\".");
+			return idx + 1;
+		}
+		int with_i = find_word(w, "with", 5);
+		if (with_i < 0) {
+			perr(line_no, "the menu needs the word with, then its items in quotes.");
+			return idx + 1;
+		}
+		array<string> keepph = {"and", "keep"};
+		int keep_i = find_phrase(w, keepph, uint(with_i) + 1);
+		if (keep_i < 0) {
+			perr(line_no, "the menu needs: and keep the choice as a name.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_MENU;
+		n.line = line_no;
+		n.text = toks[4].text;
+		if (!parse_items(toks, uint(with_i) + 1, uint(keep_i), line_no, n.exprs))
+			return idx + 1;
+		n.name = parse_keep_name(w, uint(keep_i), line_no);
+		if (n.name == "") return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "if") {
+		et_node n;
+		n.kind = NK_IF;
+		n.line = line_no;
+		et_cond@ c = parse_condition(toks, 1, toks.length(), line_no);
+		if (@c == null) return idx + 1;
+		array<et_node@> blk;
+		int i = parse_block(lines, idx + 1, blk);
+		if (i < 0) return int(lines.length());
+		n.conds.insert_last(@c);
+		n.children.insert_last(@block_node(blk));
+		while (true) {
+			array<et_token@> tt;
+			tokenize(lines[i].trim_whitespace(), i + 1, tt);
+			array<string> ww;
+			tok_words(tt, ww);
+			if (ww[0] == "done")
+				break;
+			// otherwise or otherwise if
+			if (ww.length() > 1 and ww[1] == "if") {
+				et_cond@ c2 = parse_condition(tt, 2, tt.length(), i + 1);
+				if (@c2 == null) { i++; break; }
+				array<et_node@> b2;
+				i = parse_block(lines, i + 1, b2);
+				if (i < 0) return int(lines.length());
+				n.conds.insert_last(@c2);
+				n.children.insert_last(@block_node(b2));
+				continue;
+			}
+			array<et_node@> b3;
+			i = parse_block(lines, i + 1, b3);
+			if (i < 0) return int(lines.length());
+			n.other = b3;
+			array<et_token@> tt2;
+			tokenize(lines[i].trim_whitespace(), i + 1, tt2);
+			if (tt2.length() == 0 or tok_lower(tt2[0]) != "done")
+				perr(i + 1, "an if group can only have one plain otherwise, and it comes last.");
+			break;
+		}
+		body_out.insert_last(@n);
+		return i + 1;
+	}
+
+	if (first == "otherwise" or first == "done") {
+		perr(line_no, "'" + first + "' without a group above it. It belongs under an if or a loop.");
+		return idx + 1;
+	}
+
+	if (first == "repeat") {
+		if (w[w.length() - 1] != "times") {
+			perr(line_no, "repeat looks like: repeat 3 times.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_REPEAT;
+		n.line = line_no;
+		@n.expr = parse_expr_range(toks, 1, toks.length() - 1, line_no);
+		if (@n.expr == null) return idx + 1;
+		array<et_node@> blk;
+		int i = parse_block(lines, idx + 1, blk);
+		if (i < 0) return int(lines.length());
+		require_done(lines, i, "repeat");
+		n.children = blk;
+		body_out.insert_last(@n);
+		return i + 1;
+	}
+
+	if (first == "for") {
+		if (w.length() < 5 or w[1] != "each") {
+			perr(line_no, "for looks like: for each pet in pets.");
+			return idx + 1;
+		}
+		int in_i = find_word(w, "in", 2);
+		if (in_i < 0) {
+			perr(line_no, "for needs the word in, like: for each pet in pets.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_FOR;
+		n.line = line_no;
+		n.name = "";
+		for (int j = 2; j < in_i; j++) {
+			if (j > 2) n.name += " ";
+			n.name += w[j];
+		}
+		n.name2 = "";
+		for (uint j = uint(in_i) + 1; j < w.length(); j++) {
+			if (j > uint(in_i) + 1) n.name2 += " ";
+			n.name2 += w[j];
+		}
+		array<et_node@> blk;
+		int i = parse_block(lines, idx + 1, blk);
+		if (i < 0) return int(lines.length());
+		require_done(lines, i, "for each");
+		n.children = blk;
+		body_out.insert_last(@n);
+		return i + 1;
+	}
+
+	if (first == "keep") {
+		et_node n;
+		n.kind = NK_KEEP;
+		n.line = line_no;
+		if (w.length() > 1 and w[1] == "going") {
+			if (w.length() > 2 and w[2] == "while") {
+				@n.cond = parse_condition(toks, 3, toks.length(), line_no);
+				if (@n.cond == null) return idx + 1;
+			}
+		} else {
+			perr(line_no, "keep looks like: keep going, or keep going while health is more than 0.");
+			return idx + 1;
+		}
+		array<et_node@> blk;
+		int i = parse_block(lines, idx + 1, blk);
+		if (i < 0) return int(lines.length());
+		require_done(lines, i, "keep going");
+		n.children = blk;
+		body_out.insert_last(@n);
+		return i + 1;
+	}
+
+	if (first == "stop") {
+		et_node n;
+		n.line = line_no;
+		if (w.length() == 1) {
+			n.kind = NK_STOP;
+		} else {
+			n.kind = NK_STOPSND;
+			n.name = "";
+			for (uint j = 1; j < w.length(); j++) {
+				if (j > 1) n.name += " ";
+				n.name += w[j];
+			}
+		}
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "skip") {
+		et_node n;
+		n.kind = NK_SKIP;
+		n.line = line_no;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "to") {
+		if (toks.length() < 2) {
+			perr(line_no, "to needs a name, like: to greet someone.");
+			return idx + 1;
+		}
+		et_def d;
+		d.line = line_no;
+		for (uint j = 1; j < toks.length(); j++)
+			d.pattern.insert_last(w[j]);
+		array<et_node@> blk;
+		int i = parse_block(lines, idx + 1, blk);
+		if (i < 0) return int(lines.length());
+		require_done(lines, i, "to " + d.pattern[0]);
+		d.body = blk;
+		g_defs.set(d.pattern[0], @d);
+		return i + 1;
+	}
+
+	if (first == "give") {
+		if (w.length() < 2 or w[1] != "back") {
+			perr(line_no, "give looks like: give back 42.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_GIVE;
+		n.line = line_no;
+		@n.expr = parse_joined(toks, 2, toks.length(), line_no);
+		if (@n.expr == null) return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "include") {
+		if (toks.length() < 2 or !toks[1].quoted) {
+			perr(line_no, "include needs a file name in quotes, like include \"menus.talk\".");
+			return idx + 1;
+		}
+		include_file(toks[1].text, line_no, body_out);
+		return idx + 1;
+	}
+
+	if (first == "use") {
+		if (toks.length() < 3 or w[1] != "folder" or !toks[2].quoted) {
+			perr(line_no, "use looks like: use folder \"sounds\".");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_USEFOLDER;
+		n.line = line_no;
+		n.text = toks[2].text;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "play") {
+		if (toks.length() < 3 or w[1] != "sound" or !toks[2].quoted) {
+			perr(line_no, "play looks like: play sound \"step.wav\".");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_PLAY;
+		n.line = line_no;
+		n.text = toks[2].text;
+		if (w.length() > 3 and w[3] == "on" and w[w.length() - 2] == "repeat" and w[w.length() - 1] == "as") {
+			perr(line_no, "on repeat as needs a name after as.");
+			return idx + 1;
+		}
+		if (w.length() >= 5 and w[3] == "on" and w[4] == "repeat") {
+			n.flag = true;
+			if (w.length() > 5 and w[5] == "as") {
+				for (uint j = 6; j < w.length(); j++) {
+					if (j > 6) n.name += " ";
+					n.name += w[j];
+				}
+			}
+		}
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "wait") {
+		et_node n;
+		n.line = line_no;
+		if (w.length() > 4 and w[1] == "for" and w[2] == "the" and w[3] == "key") {
+			n.kind = NK_WAITKEY;
+			for (uint j = 4; j < w.length(); j++) {
+				if (j > 4) n.text += " ";
+				n.text += w[j];
+			}
+			if (n.text == "") {
+				perr(line_no, "wait for the key needs a key name, like: wait for the key space.");
+				return idx + 1;
+			}
+			body_out.insert_last(@n);
+			return idx + 1;
+		}
+		n.kind = NK_WAIT;
+		string unit = w[w.length() - 1];
+		if (unit == "second" or unit == "seconds")
+			@n.expr = parse_expr_range(toks, 1, toks.length() - 1, line_no);
+		else if (unit == "minute" or unit == "minutes") {
+			et_expr@ inner = parse_expr_range(toks, 1, toks.length() - 1, line_no);
+			if (@inner == null) return idx + 1;
+			et_expr mult;
+			mult.kind = EX_MATH;
+			mult.op = "*";
+			@mult.left = @inner;
+			et_expr sixty;
+			sixty.kind = EX_NUM;
+			sixty.num = 60;
+			@mult.right = @sixty;
+			@n.expr = @mult;
+		} else
+			@n.expr = parse_expr_range(toks, 1, toks.length(), line_no);
+		if (@n.expr == null) return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "when") {
+		if (w.length() < 6 or w[1] != "the" or w[2] != "key" or w[w.length() - 2] != "is" or w[w.length() - 1] != "pressed") {
+			perr(line_no, "when looks like: when the key space is pressed.");
+			return idx + 1;
+		}
+		et_when h;
+		h.line = line_no;
+		for (uint j = 3; j < w.length() - 2; j++) {
+			if (j > 3) h.key += " ";
+			h.key += w[j];
+		}
+		if (h.key == "") {
+			perr(line_no, "when the key ... is pressed needs a key name, like space.");
+			return idx + 1;
+		}
+		array<et_node@> blk;
+		int i = parse_block(lines, idx + 1, blk);
+		if (i < 0) return int(lines.length());
+		require_done(lines, i, "when the key");
+		h.body = blk;
+		g_handlers.insert_last(@h);
+		return i + 1;
+	}
+
+	if (first == "pick") {
+		if (w.length() < 2 or w[1] != "a") {
+			perr(line_no, "pick looks like: pick a random number from 1 to 6 and keep it as dice.");
+			return idx + 1;
+		}
+		array<string> keepph = {"and", "keep"};
+		int keep_i = find_phrase(w, keepph, 1);
+		if (keep_i < 0) {
+			perr(line_no, "pick needs: and keep it as a name.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_SET;
+		n.line = line_no;
+		@n.expr = parse_random_expr(toks, 1, uint(keep_i), line_no);
+		if (@n.expr == null) return idx + 1;
+		n.name = parse_keep_name(w, uint(keep_i), line_no);
+		if (n.name == "") return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "save") {
+		int to_i = find_word(w, "to", 1);
+		if (to_i < 0 or uint(to_i) + 1 >= toks.length() or !toks[uint(to_i) + 1].quoted) {
+			perr(line_no, "save looks like: save score to \"scores.txt\".");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_SAVE;
+		n.line = line_no;
+		for (int j = 1; j < to_i; j++) {
+			if (j > 1) n.name += " ";
+			n.name += w[j];
+		}
+		n.text = toks[uint(to_i) + 1].text;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "load") {
+		int from_i = find_word(w, "from", 1);
+		if (from_i < 0 or uint(from_i) + 1 >= toks.length() or !toks[uint(from_i) + 1].quoted) {
+			perr(line_no, "load looks like: load best score from \"scores.txt\".");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_LOAD;
+		n.line = line_no;
+		for (int j = 1; j < from_i; j++) {
+			if (j > 1) n.name += " ";
+			n.name += w[j];
+		}
+		n.text = toks[uint(from_i) + 1].text;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	// a taught command?
+	et_def@ d;
+	if (g_defs.get(first, @d)) {
+		et_node n;
+		n.kind = NK_CALL;
+		n.line = line_no;
+		@n.defn = @d;
+		if (!match_call(n, toks, w, line_no)) return idx + 1;
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	string hint = "";
+	array<string> starters = {"say", "set", "add", "take", "ask", "choose", "if", "otherwise", "repeat", "for", "keep", "stop", "skip", "to", "give", "include", "use", "play", "wait", "when", "pick", "save", "load", "note", "done"};
+	array<string>@ dkeys = g_defs.get_keys();
+	for (uint k = 0; k < dkeys.length(); k++) starters.insert_last(dkeys[k]);
+	string close = closest_word(first, starters);
+	if (close != "") hint = " Did you mean '" + close + "'?";
+	perr(line_no, "I do not know the word '" + first + "'." + hint + " Every line starts with an action word like say, set, play, ask, repeat or if.");
+	return idx + 1;
+}
+
+et_node@ block_node(array<et_node@>@ blk) {
+	et_node b;
+	b.kind = -1; // plain block wrapper for if branches
+	b.children = blk;
+	return @b;
+}
+
+bool match_call(et_node@ n, array<et_token@>@ toks, array<string>@ w, int line_no) {
+	// match the call line against the taught command's pattern
+	uint keep_pos = w.length();
+	{
+		array<string> keepph = {"and", "keep"};
+		int ki = find_phrase(w, keepph, 1);
+		if (ki >= 0) {
+			n.keep = parse_keep_name(w, uint(ki), line_no);
+			if (n.keep == "") return false;
+			keep_pos = uint(ki);
+		}
+	}
+	uint ci = 1;
+	uint pi = 1;
+	while (pi < n.defn.pattern.length()) {
+		string pw = n.defn.pattern[pi];
+		if ((pw == "a" or pw == "an") and pi + 1 < n.defn.pattern.length()) {
+			string pname = n.defn.pattern[pi + 1];
+			if (ci >= keep_pos) {
+				perr(line_no, "'" + n.defn.pattern[0] + "' needs a value for " + pname + ".");
+				return false;
+			}
+			n.names.insert_last(pname);
+			et_expr@ e = parse_expr_range(toks, ci, ci + 1, line_no);
+			if (@e == null) return false;
+			n.exprs.insert_last(@e);
+			pi += 2;
+			ci += 1;
+			continue;
+		}
+		if (ci < keep_pos and tok_lower(toks[ci]) == pw) {
+			ci++;
+			pi++;
+			continue;
+		}
+		if (ci >= keep_pos) {
+			perr(line_no, "'" + n.defn.pattern[0] + "' needs a value for " + pw + ".");
+			return false;
+		}
+		n.names.insert_last(pw);
+		et_expr@ e = parse_expr_range(toks, ci, ci + 1, line_no);
+		if (@e == null) return false;
+		n.exprs.insert_last(@e);
+		pi++;
+		ci++;
+	}
+	if (ci < keep_pos) {
+		string extra = "";
+		for (uint j = ci; j < keep_pos; j++) {
+			if (j > ci) extra += " ";
+			extra += toks[j].text;
+		}
+		perr(line_no, "I did not expect '" + extra + "' after " + n.defn.pattern[0] + ".");
+		return false;
+	}
+	return true;
+}
+
+int levenshtein(const string&in a, const string&in b) {
+	uint la = a.length(), lb = b.length();
+	if (la == 0) return int(lb);
+	if (lb == 0) return int(la);
+	array<int> prev, cur;
+	for (uint j = 0; j <= lb; j++) prev.insert_last(int(j));
+	for (uint i = 1; i <= la; i++) {
+		cur.resize(0);
+		cur.insert_last(int(i));
+		for (uint j = 1; j <= lb; j++) {
+			int cost = (a.substr(i - 1, 1) == b.substr(j - 1, 1)) ? 0 : 1;
+			int v = prev[j] + 1;
+			if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
+			if (prev[j - 1] + cost < v) v = prev[j - 1] + cost;
+			cur.insert_last(v);
+		}
+		prev = cur;
+	}
+	return prev[lb];
+}
+
+string closest_word(const string&in w, array<string>@ candidates) {
+	string best = "";
+	int bestd = 3; // only suggest when quite close
+	for (uint i = 0; i < candidates.length(); i++) {
+		int d = levenshtein(w, candidates[i]);
+		if (d < bestd) {
+			bestd = d;
+			best = candidates[i];
+		}
+	}
+	return best;
+}
+
+string join_path(const string&in dir, const string&in fname) {
+	if (fname.find_first("/") >= 0 or fname.find_first("\\") >= 0 or dir == "") return fname;
+	if (fname.length() > 1 and fname.substr(1, 1) == ":") return fname; // windows drive
+	string d = dir;
+	if (!d.ends_with("/")) d += "/";
+	return d + fname;
+}
+
+void include_file(const string&in fname, int line_no, array<et_node@>@ body_out) {
+	string path = join_path(g_base_dir, fname);
+	if (g_included.exists(path))
+		return; // including the same file twice is ignored, so no loops
+	if (!file_exists(path)) {
+		perr(line_no, "I can't find " + fname + ". Check the folder and the name.");
+		return;
+	}
+	g_included.set(path, true);
+	string content = file_get_contents(path);
+	array<string>@ lines = content.split("\n", true, true);
+	for (uint i = 0; i < lines.length(); i++)
+		lines[i] = lines[i].trim_whitespace_right();
+	parse_lines_into(lines, body_out);
+}
+
+void parse_lines_into(array<string>@ lines, array<et_node@>@ body_out) {
+	int i = 0;
+	int hi = int(lines.length());
+	while (i < hi) {
+		string text = lines[i].trim_whitespace();
+		if (text == "") { i++; continue; }
+		array<et_token@> toks;
+		if (!tokenize(text, i + 1, toks)) { i++; continue; }
+		string first = tok_lower(toks[0]);
+		if (first == "note" or first == "done" or first == "otherwise") {
+			if (first != "note")
+				perr(i + 1, "'" + first + "' without a group above it. It belongs under an if or a loop.");
+			i++;
+			continue;
+		}
+		i = parse_one(lines, i, body_out);
+	}
+}
+
+void parse_file(const string&in path) {
+	string content = file_get_contents(path);
+	array<string>@ lines = content.split("\n", true, true);
+	for (uint i = 0; i < lines.length(); i++)
+		lines[i] = lines[i].trim_whitespace_right();
+	parse_lines_into(lines, g_root);
+}
+
+// ---------- runtime ----------
+
+const int FLOW_OK = 0;
+const int FLOW_STOP = 1;
+const int FLOW_SKIP = 2;
+const int FLOW_GIVE = 3;
+const int FLOW_ERROR = 4;
+
+int g_flow = FLOW_OK;
+string g_error = "";
+et_value@ g_give_value = null;
+dictionary g_env;
+dictionary g_loops;      // name -> sound@ for looping sounds
+array<sound@> g_oneshots;
+string g_sound_folder = "";
+int g_pump = 0;
+int g_depth = 0;
+
+void fail(int line, const string&in msg) {
+	if (g_flow == FLOW_ERROR) return;
+	g_flow = FLOW_ERROR;
+	g_error = "Line " + line + ": " + msg;
+	et_out(g_error, true);
+}
+
+void pump() {
+	g_pump++;
+	if (g_pump >= 32) {
+		g_pump = 0;
+		wait(1);
+	}
+}
+
+bool get_var(const string&in name, et_value@&out v) {
+	return g_env.get(name, @v);
+}
+
+void set_var(const string&in name, et_value@ v) {
+	g_env.set(name, @v);
+}
+
+et_value@ eval(et_expr@ e, int line_no) {
+	if (@e == null) return make_num(0);
+	switch (e.kind) {
+	case EX_NUM:
+		return make_num(e.num);
+	case EX_TEXT:
+		return make_text(e.text);
+	case EX_NAME: {
+		et_value@ v;
+		if (!g_env.get(e.text, @v)) {
+			fail(line_no, "I don't know anything called '" + e.text + "'. Set it first, like: set " + e.text + " to 0.");
+			return make_num(0);
+		}
+		return @v;
+	}
+	case EX_JOIN: {
+		string result = "";
+		for (uint i = 0; i < e.items.length(); i++) {
+			et_value@ part = eval(e.items[i], line_no);
+			if (g_flow == FLOW_ERROR) return make_num(0);
+			result += to_text(part);
+		}
+		return make_text(result);
+	}
+	case EX_LIST: {
+		array<et_value@> items;
+		for (uint i = 0; i < e.items.length(); i++) {
+			et_value@ part = eval(e.items[i], line_no);
+			if (g_flow == FLOW_ERROR) return make_num(0);
+			items.insert_last(@part);
+		}
+		return make_list(@items);
+	}
+	case EX_RANDOM: {
+		et_value@ lo = eval(e.left, line_no);
+		et_value@ hi = eval(e.right, line_no);
+		if (g_flow == FLOW_ERROR) return make_num(0);
+		if (!is_numeric_value(lo) or !is_numeric_value(hi)) {
+			fail(line_no, "a random number needs two numbers, like: a random number from 1 to 10.");
+			return make_num(0);
+		}
+		int a = int(to_number(lo));
+		int b = int(to_number(hi));
+		if (b < a) { int t = a; a = b; b = t; }
+		return make_num(random(a, b));
+	}
+	case EX_MATH: {
+		et_value@ av = eval(e.left, line_no);
+		et_value@ bv = eval(e.right, line_no);
+		if (g_flow == FLOW_ERROR) return make_num(0);
+		if (!is_numeric_value(av) or !is_numeric_value(bv)) {
+			fail(line_no, "I can only do math with numbers.");
+			return make_num(0);
+		}
+		double a = to_number(av);
+		double b = to_number(bv);
+		if (e.op == "+") return make_num(a + b);
+		if (e.op == "-") return make_num(a - b);
+		if (e.op == "*") return make_num(a * b);
+		if (b == 0) {
+			fail(line_no, "I can't divide by zero. Nothing can be split into zero parts.");
+			return make_num(0);
+		}
+		return make_num(a / b);
+	}
+	}
+	return make_num(0);
+}
+
+bool eval_cond(et_cond@ c, int line_no) {
+	if (@c == null) return true;
+	et_value@ lv = eval(c.left, line_no);
+	if (g_flow == FLOW_ERROR) return false;
+	if (c.op == "truthy") return truthy(lv);
+	et_value@ rv = eval(c.right, line_no);
+	if (g_flow == FLOW_ERROR) return false;
+	if (is_numeric_value(lv) and is_numeric_value(rv)) {
+		double a = to_number(lv);
+		double b = to_number(rv);
+		if (c.op == "is" or c.op == "equals" or c.op == "=") return a == b;
+		if (c.op == "is not") return a != b;
+		if (c.op == "is more than" or c.op == ">") return a > b;
+		if (c.op == "is less than" or c.op == "<") return a < b;
+		if (c.op == "is at least") return a >= b;
+		if (c.op == "is at most") return a <= b;
+		return false;
+	}
+	string a = to_text(lv).lower();
+	string b = to_text(rv).lower();
+	if (c.op == "is" or c.op == "equals" or c.op == "=") return a == b;
+	if (c.op == "is not") return a != b;
+	return false;
+}
+
+int et_key_code(const string&in rawname) {
+	string name = rawname.lower().trim_whitespace();
+	if (name == "space") return KEY_SPACE;
+	if (name == "enter" or name == "return") return KEY_RETURN;
+	if (name == "escape") return KEY_ESCAPE;
+	if (name == "tab") return KEY_TAB;
+	if (name == "up") return KEY_UP;
+	if (name == "down") return KEY_DOWN;
+	if (name == "left") return KEY_LEFT;
+	if (name == "right") return KEY_RIGHT;
+	if (name.length() == 1) {
+		string c = name.substr(0, 1);
+		if (c >= "a" and c <= "z") return KEY_A + int(character_to_ascii(c) - character_to_ascii("a"));
+		if (c == "0") return KEY_0;
+		if (c >= "1" and c <= "9") return KEY_1 + int(character_to_ascii(c) - character_to_ascii("1"));
+	}
+	return -1;
+}
+
+string resolve_sound(const string&in fname) {
+	if (file_exists(fname)) return fname;
+	string rel = join_path(g_base_dir, fname);
+	if (file_exists(rel)) return rel;
+	if (g_sound_folder != "") {
+		string p = g_sound_folder;
+		if (!p.ends_with("/")) p += "/";
+		if (file_exists(p + fname)) return p + fname;
+	}
+	return "";
+}
+
+void et_run_body(array<et_node@>@ body) {
+	for (uint i = 0; i < body.length(); i++) {
+		if (g_flow != FLOW_OK) return;
+		pump();
+		et_run_one(body[i]);
+	}
+}
+
+void et_run_one(et_node@ n) {
+	int ln = n.line;
+	switch (n.kind) {
+	case NK_SAY: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		et_out(to_text(v), true);
+		return;
+	}
+	case NK_SET: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		set_var(n.name, @v);
+		return;
+	}
+	case NK_ADD: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		et_value@ cur;
+		if (!get_var(n.name, @cur)) {
+			fail(ln, "I don't know anything called '" + n.name + "'. Set it first.");
+			return;
+		}
+		if (cur.kind == V_LIST) {
+			cur.items.insert_last(@v);
+			return;
+		}
+		if (is_numeric_value(cur) and is_numeric_value(v)) {
+			set_var(n.name, make_num(to_number(cur) + to_number(v)));
+			return;
+		}
+		set_var(n.name, make_text(to_text(cur) + to_text(v)));
+		return;
+	}
+	case NK_TAKE: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		et_value@ cur;
+		if (!get_var(n.name, @cur) or !is_numeric_value(cur) or !is_numeric_value(v)) {
+			fail(ln, "take works on numbers, like: take 5 from score.");
+			return;
+		}
+		set_var(n.name, make_num(to_number(cur) - to_number(v)));
+		return;
+	}
+	case NK_ASK: {
+		string answer = input_box("EasyTalk asks", n.text);
+		if (n.flag) {
+			string f = answer.trim_whitespace().lower();
+			set_var(n.name, make_text(f.length() > 0 and f.substr(0, 1) == "y" ? "yes" : "no"));
+		} else
+			set_var(n.name, make_text(answer.trim_whitespace()));
+		return;
+	}
+	case NK_MENU: {
+		if (n.exprs.length() == 0) {
+			fail(ln, "this menu has no items.");
+			return;
+		}
+		array<string> labels;
+		for (uint i = 0; i < n.exprs.length(); i++) {
+			et_value@ v = eval(n.exprs[i], ln);
+			if (g_flow == FLOW_ERROR) return;
+			labels.insert_last(to_text(v));
+		}
+		set_var(n.name, make_text(run_menu(n.text, labels)));
+		return;
+	}
+	case NK_IF: {
+		for (uint i = 0; i < n.conds.length(); i++) {
+			if (eval_cond(n.conds[i], ln)) {
+				et_run_body(n.children[i].children);
+				return;
+			}
+			if (g_flow == FLOW_ERROR) return;
+		}
+		et_run_body(n.other);
+		return;
+	}
+	case NK_REPEAT: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		if (!is_numeric_value(v)) {
+			fail(ln, "repeat needs a number, like: repeat 3 times.");
+			return;
+		}
+		int times = int(to_number(v));
+		for (int i = 0; i < times; i++) {
+			et_run_body(n.children);
+			if (g_flow == FLOW_STOP) { g_flow = FLOW_OK; break; }
+			if (g_flow == FLOW_SKIP) { g_flow = FLOW_OK; continue; }
+			if (g_flow != FLOW_OK) return;
+			pump();
+		}
+		return;
+	}
+	case NK_FOR: {
+		et_value@ lst;
+		if (!get_var(n.name2, @lst) or lst.kind != V_LIST) {
+			fail(ln, "'" + n.name2 + "' is not a list. Make one first, like: set " + n.name2 + " to a list of \"a\", \"b\".");
+			return;
+		}
+		for (uint i = 0; i < lst.items.length(); i++) {
+			set_var(n.name, lst.items[i]);
+			et_run_body(n.children);
+			if (g_flow == FLOW_STOP) { g_flow = FLOW_OK; break; }
+			if (g_flow == FLOW_SKIP) { g_flow = FLOW_OK; continue; }
+			if (g_flow != FLOW_OK) return;
+			pump();
+		}
+		return;
+	}
+	case NK_KEEP: {
+		int guard = 0;
+		while (true) {
+			if (@n.cond != null and !eval_cond(n.cond, ln)) break;
+			if (g_flow == FLOW_ERROR) return;
+			guard++;
+			if (guard > 1000000) {
+				fail(ln, "this loop ran a million rounds, so I stopped it. That usually means it can never finish.");
+				return;
+			}
+			et_run_body(n.children);
+			if (g_flow == FLOW_STOP) { g_flow = FLOW_OK; break; }
+			if (g_flow == FLOW_SKIP) { g_flow = FLOW_OK; continue; }
+			if (g_flow != FLOW_OK) return;
+			pump();
+		}
+		return;
+	}
+	case NK_STOP:
+		g_flow = FLOW_STOP;
+		return;
+	case NK_SKIP:
+		g_flow = FLOW_SKIP;
+		return;
+	case NK_GIVE: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		@g_give_value = @v;
+		g_flow = FLOW_GIVE;
+		return;
+	}
+	case NK_CALL: {
+		if (g_depth > 100) {
+			fail(ln, "commands are calling each other too deeply. That usually means one calls itself forever.");
+			return;
+		}
+		for (uint i = 0; i < n.names.length(); i++) {
+			et_value@ v = eval(n.exprs[i], ln);
+			if (g_flow == FLOW_ERROR) return;
+			set_var(n.names[i], @v);
+		}
+		g_depth++;
+		et_run_body(n.defn.body);
+		g_depth--;
+		if (g_flow == FLOW_GIVE) {
+			g_flow = FLOW_OK;
+			if (n.keep != "" and @g_give_value != null)
+				set_var(n.keep, g_give_value);
+			@g_give_value = null;
+		}
+		return;
+	}
+	case NK_USEFOLDER:
+		g_sound_folder = join_path(g_base_dir, n.text);
+		return;
+	case NK_PLAY: {
+		string path = resolve_sound(n.text);
+		if (path == "") {
+			fail(ln, "I can't find " + n.text + ". Check the folder and the name.");
+			return;
+		}
+		sound s;
+		if (!s.load(path)) {
+			fail(ln, "I could not play " + n.text + ". The file may be broken or a kind I cannot read.");
+			return;
+		}
+		if (n.flag) {
+			s.play_looped();
+			if (n.name != "")
+				g_loops.set(n.name, @s);
+		} else {
+			s.play();
+			g_oneshots.insert_last(@s);
+			// drop sounds that finished
+			for (int i = int(g_oneshots.length()) - 1; i >= 0; i--)
+				if (!g_oneshots[i].playing) g_oneshots.remove_at(uint(i));
+		}
+		return;
+	}
+	case NK_STOPSND: {
+		sound@ s;
+		if (g_loops.get(n.name, @s)) {
+			s.stop();
+			s.close();
+			g_loops.delete(n.name);
+		}
+		return;
+	}
+	case NK_WAIT: {
+		et_value@ v = eval(n.expr, ln);
+		if (g_flow == FLOW_ERROR) return;
+		if (!is_numeric_value(v)) {
+			fail(ln, "wait needs a number, like: wait 2 seconds.");
+			return;
+		}
+		double secs = to_number(v);
+		if (secs > 0) wait(uint64(secs * 1000));
+		return;
+	}
+	case NK_WAITKEY: {
+		int code = et_key_code(n.text);
+		if (code < 0) {
+			fail(ln, "I don't know a key called '" + n.text + "'. Try space, enter, escape, the arrows, or a letter.");
+			return;
+		}
+		et_out("Press " + n.text + " to go on.", true);
+		while (!key_pressed(code)) wait(5);
+		return;
+	}
+	case NK_SAVE: {
+		et_value@ v;
+		if (!get_var(n.name, @v)) {
+			fail(ln, "I don't know anything called '" + n.name + "', so there is nothing to save.");
+			return;
+		}
+		if (!file_put_contents(join_path(g_base_dir, n.text), to_text(v) + "\r\n"))
+			fail(ln, "I could not write " + n.text + ". Check that the folder exists.");
+		return;
+	}
+	case NK_LOAD: {
+		string savepath = join_path(g_base_dir, n.text);
+		if (!file_exists(savepath)) {
+			et_out("Note: no saved file called " + n.text + " yet, so " + n.name + " starts at 0.", true);
+			set_var(n.name, make_num(0));
+			return;
+		}
+		set_var(n.name, make_text(file_get_contents(savepath).trim_whitespace()));
+		return;
+	}
+	}
+}
+
+string run_menu(const string&in title, array<string>@ labels) {
+	speak(title + ". " + labels.length() + " choices. Use the up and down arrows. Enter chooses.", true);
+	int pos = 0;
+	speak(labels[0], false);
+	while (true) {
+		wait(5);
+		if (key_pressed(KEY_UP)) {
+			pos = (pos + int(labels.length()) - 1) % int(labels.length());
+			speak(labels[uint(pos)], true);
+		} else if (key_pressed(KEY_DOWN)) {
+			pos = (pos + 1) % int(labels.length());
+			speak(labels[uint(pos)], true);
+		} else if (key_pressed(KEY_RETURN)) {
+			et_out(labels[uint(pos)], true);
+			return labels[uint(pos)];
+		}
+	}
+	return "";
+}
+
+void key_loop() {
+	string names = "";
+	for (uint i = 0; i < g_handlers.length(); i++) {
+		g_handlers[i].code = et_key_code(g_handlers[i].key);
+		if (i > 0) names += ", ";
+		names += g_handlers[i].key;
+	}
+	et_out("Listening for keys: " + names + ". Press escape to stop.", true);
+	while (true) {
+		wait(5);
+		if (key_pressed(KEY_ESCAPE)) break;
+		for (uint i = 0; i < g_handlers.length(); i++) {
+			if (g_handlers[i].code >= 0 and key_pressed(g_handlers[i].code)) {
+				et_run_body(g_handlers[i].body);
+				if (g_flow == FLOW_STOP) { g_flow = FLOW_OK; return; }
+				if (g_flow == FLOW_ERROR) { g_flow = FLOW_OK; }
+				break;
+			}
+		}
+	}
+}
+
+void stop_all_sounds() {
+	array<string>@ keys = g_loops.get_keys();
+	for (uint i = 0; i < keys.length(); i++) {
+		sound@ s;
+		if (g_loops.get(keys[i], @s)) { s.stop(); s.close(); }
+	}
+	g_loops.delete_all();
+	for (uint i = 0; i < g_oneshots.length(); i++) {
+		g_oneshots[i].stop();
+		g_oneshots[i].close();
+	}
+	g_oneshots.resize(0);
+}
+
+// ---------- output, with an optional speech log ----------
+
+string g_log_file = "";
+
+void et_out(const string&in text, bool interrupt = true) {
+	if (g_log_file != "")
+		file_put_contents(g_log_file, text + "\r\n", true);
+	speak(text, interrupt);
+}
+
+// ---------- read aloud mode ----------
+
+void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
+	for (uint i = 0; i < body.length(); i++) {
+		et_node@ n = body[i];
+		string pad = "";
+		for (int p = 0; p < indent; p++) pad += "  ";
+		switch (n.kind) {
+		case NK_SAY:
+			if (@n.expr != null and n.expr.kind == EX_TEXT)
+				out_lines.insert_last(pad + "Line " + n.line + ": say: " + n.expr.text);
+			else
+				out_lines.insert_last(pad + "Line " + n.line + ": say something computed");
+			break;
+		case NK_SET:
+			out_lines.insert_last(pad + "Line " + n.line + ": set " + n.name);
+			break;
+		case NK_ADD:
+		case NK_TAKE:
+			out_lines.insert_last(pad + "Line " + n.line + ": " + (n.kind == NK_ADD ? "add into " : "take from ") + n.name);
+			break;
+		case NK_ASK:
+			out_lines.insert_last(pad + "Line " + n.line + ": ask, keep the answer as " + n.name);
+			break;
+		case NK_MENU:
+			out_lines.insert_last(pad + "Line " + n.line + ": a menu called " + n.text);
+			break;
+		case NK_IF:
+			out_lines.insert_last(pad + "Line " + n.line + ": a choice starts");
+			for (uint b = 0; b < n.children.length(); b++)
+				describe(n.children[b].children, out_lines, indent + 1);
+			if (n.other.length() > 0) {
+				out_lines.insert_last(pad + "  otherwise:");
+				describe(n.other, out_lines, indent + 1);
+			}
+			out_lines.insert_last(pad + "  end of the choice");
+			break;
+		case NK_REPEAT:
+		case NK_FOR:
+		case NK_KEEP:
+			out_lines.insert_last(pad + "Line " + n.line + ": a loop starts");
+			describe(n.children, out_lines, indent + 1);
+			out_lines.insert_last(pad + "  end of the loop");
+			break;
+		case NK_PLAY:
+			out_lines.insert_last(pad + "Line " + n.line + ": play the sound " + n.text);
+			break;
+		case NK_WAIT:
+			out_lines.insert_last(pad + "Line " + n.line + ": wait");
+			break;
+		case NK_CALL:
+			out_lines.insert_last(pad + "Line " + n.line + ": do " + n.defn.pattern[0]);
+			break;
+		default:
+			out_lines.insert_last(pad + "Line " + n.line + ": command " + n.kind);
+			break;
+		}
+	}
+}
+
+// ---------- main ----------
+
+void main() {
+	bool check = false;
+	bool read_aloud = false;
+	string path = "";
+	for (uint i = 0; i < ARGS.length(); i++) {
+		string a = ARGS[i];
+		if (a.ends_with(".nvgt")) continue; // the script path itself when run from source
+		if (a == "--check") check = true;
+		else if (a == "--read") read_aloud = true;
+		else if (a == "--log" and i + 1 < ARGS.length()) { g_log_file = ARGS[i + 1]; i++; }
+		else if (path == "") path = a;
+	}
+	if (path == "") {
+		path = input_box("EasyTalk", "Type the name of the .talk file to run.").trim_whitespace();
+		if (path == "") exit();
+	}
+	if (!file_exists(path)) {
+		alert("EasyTalk", "I can't find " + path + ". Check the folder and the name.");
+		exit();
+	}
+	{
+		int slash = path.find_last("/");
+		if (slash >= 0) g_base_dir = path.substr(0, uint(slash));
+	}
+	show_window("EasyTalk");
+	wait(50);
+	parse_file(path);
+	if (check) {
+		if (g_errors.length() > 0) {
+			et_out("I found " + g_errors.length() + " mistake" + (g_errors.length() > 1 ? "s" : "") + ".", true);
+			for (uint i = 0; i < g_errors.length(); i++)
+				et_out(g_errors[i], false);
+		} else
+			et_out("All good. I found no mistakes.", true);
+		wait(2000);
+		exit();
+	}
+	if (g_errors.length() > 0) {
+		et_out("I can't run this yet. Fix these first:", true);
+		for (uint i = 0; i < g_errors.length(); i++)
+			et_out(g_errors[i], false);
+		wait(4000);
+		exit();
+	}
+	if (read_aloud) {
+		array<string> lines;
+		describe(g_root, lines, 0);
+		array<string>@ dkeys = g_defs.get_keys();
+		for (uint i = 0; i < dkeys.length(); i++) {
+			et_def@ d;
+			if (g_defs.get(dkeys[i], @d)) {
+				lines.insert_last("Your command '" + dkeys[i] + "':");
+				describe(d.body, lines, 1);
+			}
+		}
+		for (uint i = 0; i < lines.length(); i++)
+			et_out(lines[i], i == 0);
+		wait(uint64(lines.length()) * 400 + 2000);
+		exit();
+	}
+	et_run_body(g_root);
+	if (g_flow == FLOW_ERROR)
+		wait(4000);
+	stop_all_sounds();
+	if (g_handlers.length() > 0 and g_flow != FLOW_ERROR)
+		key_loop();
+	stop_all_sounds();
+	exit();
+}

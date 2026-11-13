@@ -1,0 +1,25 @@
+note A tour of features: your own commands, sounds, lists, loops.
+to greet someone
+  say "Hello " and someone
+done
+
+to double a number
+  set doubled to number times 2
+  give back doubled
+done
+
+greet "Arvin"
+double 21 and keep the answer as answer
+say "double of 21 is " and answer
+use folder "sounds"
+play sound "drum.wav"
+wait 1 second
+play sound "bell.wav" on repeat as ringing
+wait 1 second
+stop ringing
+set pets to a list of "cat", "dog", "bird"
+add "fish" to pets
+for each pet in pets
+  say pet
+done
+say "all done"
