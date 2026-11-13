@@ -1,0 +1,80 @@
+PLAYING EASY TALKER GAMES ONLINE
+
+easy talker games can play over a network: one computer runs the
+server, the others join it. This file explains how to connect,
+in plain words. You never edit the game to do any of this; the
+game already has its join server and start server lines.
+
+THE SHORT VERSION
+
+- Same house or same wifi: the server tells everyone its local
+  address, players join that address.
+- Over the internet: the server either forwards a port on its
+  router, or uses a free tunnel service that gives it a public
+  address. Players join that public address.
+
+
+SAME HOUSE OR SAME WIFI (the easy case)
+
+1. The server computer finds its local address. On Windows:
+   open a command prompt and type ipconfig. Look for "IPv4
+   Address", something like 192.168.1.20.
+2. The server runs the server game and remembers the port, for
+   example 5000.
+3. Every player joins server ip 192.168.1.20 port 5000 (their
+   game says it its own way).
+Done. No internet needed at all.
+
+
+OVER THE INTERNET
+
+Players far away cannot reach 192.168.anything; that address
+only works inside one house. Two free ways to fix that.
+
+Way 1: port forwarding on the router.
+The server tells its router: "when traffic arrives on port 5000,
+pass it to my computer." Every router does this differently, so
+look up the router's model plus "port forwarding" and follow its
+steps. Then players join the house's public address, which a
+site like whatismyip.com shows. This works well but the steps
+depend on the router, and some internet providers do not allow
+it.
+
+Way 2: a free tunnel service (usually easier).
+A tunnel service gives the server a public address that points
+back to it, with no router changes. Playit.gg and ngrok both
+have free plans and are popular with small game servers. The
+general steps are the same for any of them:
+
+1. Install the tunnel program on the server computer and make a
+   free account.
+2. Tell it to tunnel a TCP connection to local port 5000 (the
+   port the server game uses).
+3. It shows a public address and port, like
+   lovely-name.playit.gg:12345 or 0.tcp.ngrok.io:12345.
+4. Players join server ip <that address> port <that port>.
+
+Free plans change over time, so check the service's current
+terms. Never pay for a tunnel just for easy talker; if one
+service drops its free plan, another will have one.
+
+
+WHICH RUNNER PLAYS WITH WHICH
+
+- NVGT runner with NVGT runner: yes.
+- Python runner with Python runner: yes.
+- NVGT runner with Python runner: no. They speak different
+  network languages underneath. Everyone in one game should use
+  the same runner.
+
+
+IF JOINING FAILS, CHECK IN THIS ORDER
+
+1. Is the server game actually running? It must start first.
+2. Same port on both sides? 5000 is not 5001.
+3. Same address kind? Inside the house, use the 192.168 address;
+   over the internet, use the tunnel address, never 192.168.
+4. A firewall on the server computer may ask whether the game
+   may accept connections. Say yes.
+5. Still stuck? Try the same-house setup first to be sure the
+   game itself works, then add the tunnel.

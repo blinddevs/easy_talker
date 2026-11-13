@@ -1,5 +1,21 @@
 EASY TALKER CHANGELOG
 
+Version 0.8, November 14, 2026
+
+- Error-hunting pass on both runners. Found and fixed two places
+  where the NVGT runner accepted broken lines the Python runner
+  rejects: "wait for the key" with no key name, and ask without
+  "and keep the answer as". Both now get the same friendly
+  message on both runners.
+- New permanent test: tests/errors/ holds ten broken scripts and
+  tests/check_errors.sh makes sure both runners catch every one
+  with a friendly message. All pass.
+- New doc: playing_online.txt. How players connect, in plain
+  words: same wifi, over the internet with router port
+  forwarding or a free tunnel service, which runner plays with
+  which, and what to check when joining fails.
+- All 18 examples still pass --check on both runners.
+
 Version 0.7, November 14, 2026
 
 - A looping sound can be steered while it plays: put wind on the

@@ -516,7 +516,10 @@ string parse_keep_name(array<string>@ w, uint from, int line_no) {
 	// from points at "and": and keep the answer as name / and keep it as name
 	uint i = from;
 	if (i + 1 < w.length() and w[i] == "and" and w[i + 1] == "keep") i += 2;
-	else return "";
+	else {
+		perr(line_no, "this needs: and keep the answer as a name.");
+		return "";
+	}
 	if (i + 2 < w.length() and w[i] == "the" and (w[i + 1] == "answer" or w[i + 1] == "choice") and w[i + 2] == "as") i += 3;
 	else if (i + 1 < w.length() and w[i] == "it" and w[i + 1] == "as") i += 2;
 	else {
@@ -1146,7 +1149,7 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 			body_out.insert_last(@n);
 			return idx + 1;
 		}
-		if (w.length() > 4 and w[1] == "for" and w[2] == "the" and w[3] == "key") {
+		if (w.length() >= 4 and w[1] == "for" and w[2] == "the" and w[3] == "key") {
 			n.kind = NK_WAITKEY;
 			for (uint j = 4; j < w.length(); j++) {
 				if (j > 4) n.text += " ";
