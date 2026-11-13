@@ -7,42 +7,68 @@ symbols to balance. It is made for blind beginners: everything is
 meant to be heard, not seen, and mistakes are spoken in full
 sentences.
 
-This is the first working version. It is a prototype: the language
-works, and the plan is to rebuild the runner in NVGT later so it
-becomes one Windows program with built-in speech and sound.
+There are two runners:
+
+1. easytalk.nvgt, the real runner. It builds into one Windows program
+   (easytalk.exe) with speech through your screen reader or SAPI and
+   real sound, built with NVGT. The ready-made easytalk.zip for
+   Windows is shared separately on Google Drive.
+2. easytalk.py, a prototype in plain Python. Handy on Linux and Mac
+   or for reading the logic; it needs Python 3.8 or newer.
+
+Both run the same .talk programs and speak the same mistakes.
 
 
 WHAT YOU NEED
 
-A computer with Python 3.8 or newer. Nothing else to install.
-Python is free from python.org. On Windows, tick "Add Python to
-PATH" during setup so the commands below work.
+On Windows: unzip easytalk.zip anywhere, keep the lib folder next to
+easytalk.exe. Nothing else to install. On Linux or Mac, or to build
+the runner yourself: NVGT 0.90.0-dev or newer, or Python 3.8 or
+newer for the prototype runner.
 
 
 HOW TO RUN A PROGRAM
 
 Programs are plain text files ending in .talk. Write them in
-Notepad or any editor. Then, in a terminal or command prompt:
+Notepad or any editor.
+
+On Windows:
+
+  easytalk.exe mygame.talk
+
+or drag your .talk file onto easytalk.exe. If you just double-click
+easytalk.exe, it asks which file to run. Everything is spoken
+through NVDA (or SAPI if no screen reader is running). Questions
+pop up a small dialog where you type and press Enter. Menus work
+with the up and down arrows and Enter.
+
+With Python instead:
 
   python easytalk.py examples/hello.talk
 
-Everything the program says is printed as text, so NVDA or any
-screen reader speaks it. Questions are answered by typing and
-pressing Enter. Menus work with the up and down arrows and Enter.
+Everything the program says is printed as text, so a screen reader
+speaks it. Questions are answered by typing and pressing Enter.
 
 
 CHECK MODE AND READ ALOUD MODE
 
-  python easytalk.py --check mygame.talk
+  easytalk.exe --check mygame.talk        (or python easytalk.py --check mygame.talk)
 
 Check mode finds mistakes without running the game. It speaks
 every mistake it finds, one line each, like:
   Line 4: I do not know the word 'sya'. Did you mean 'say'?
 
-  python easytalk.py --read mygame.talk
+  easytalk.exe --read mygame.talk         (or python easytalk.py --read mygame.talk)
 
 Read aloud mode reads your program back in plain words, block by
 block, so you can check it by ear.
+
+The NVGT runner also has a speech log:
+
+  easytalk.exe mygame.talk --log speech.txt
+
+Everything the game says is also written into speech.txt, so you
+can review it later or share it when asking for help.
 
 
 WHAT WORKS IN VERSION 0.1
@@ -63,17 +89,20 @@ WHAT IS NOT HERE YET
 Online play (join server, rooms) is designed but not built.
 Panning sounds left and right, volume and pitch changes, and 3D
 positions need a fuller sound engine and are planned.
-Sound playback uses a free player already on your computer
-(ffplay, paplay, afplay, or Windows winsound for .wav files).
-If none is found, the game still runs and says so once.
+Sound playback in the Python runner uses a free player already on
+your computer (ffplay, paplay, afplay, or Windows winsound for .wav
+files). If none is found, the game still runs and says so once.
+The NVGT runner plays .wav, .ogg and .mp3 itself, no player needed.
 
 
 TESTED
 
-Tested on Linux only, with Python 3. It has not been tried on
-Windows or with a screen reader yet. The parts that differ on
-Windows (keyboard reading, menus, winsound) are written but
-untested. Tell us what breaks and it gets fixed.
+Both runners compile and pass all checks on Linux. The Python
+runner's text features are run-tested on Linux. The NVGT runner
+was run-tested on Linux for everything except sound, menus, key
+listening and dialogs, which need a real display and sound card -
+so on Windows those parts are still untested. Tell us what breaks
+and it gets fixed.
 
 
 WHO MADE IT

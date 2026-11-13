@@ -1,5 +1,21 @@
 EASYTALK CHANGELOG
 
+Version 0.2, November 13, 2026
+
+- New runner in NVGT: easytalk.nvgt, the full EasyTalk language as
+  one program with built-in speech (screen reader or SAPI) and real
+  sound (.wav, .ogg, .mp3). Builds into easytalk.exe for Windows
+  with one command.
+- Same word list as 0.1, plus a --log flag that writes everything
+  the game says into a text file.
+- New example: features.talk (your own commands, sounds, lists).
+- Small sound files in examples/sounds so the sound examples run
+  out of the box.
+- Fix: blank lines no longer shift line numbers in mistakes.
+- Tested on Linux: compile clean, all examples check clean, text
+  features run-tested. Sound, menus, key listening and dialogs need
+  a real machine and are untested on Windows so far.
+
 Version 0.1, November 13, 2026
 
 First working version.
@@ -21,6 +37,6 @@ First working version.
   Without one the game runs and says so once.
 - Tested on Linux only. Not yet tried on Windows or with NVDA.
 
-Planned next: NVGT runner (one Windows program, built-in speech
-and sound), sound panning and volume, online play (join server ip
-... port ...), packing a game into a folder to share.
+Planned next: sound panning and volume, online play (join server ip
+... port ...), packing a game and its sounds into one folder to
+share.
