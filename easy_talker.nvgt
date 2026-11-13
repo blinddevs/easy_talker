@@ -1,8 +1,8 @@
-// EasyTalk runner in NVGT, version 0.1.
+// easy talker runner in NVGT, version 0.1.
 // Runs .talk programs: plain English sentences, one action per line,
 // groups end with "done". Made for blind beginners building audio games.
-// Usage: easytalk.exe game.talk   or   easytalk.exe --check game.talk
-//        or   easytalk.exe --read game.talk
+// Usage: easy_talker.exe game.talk   or   easy_talker.exe --check game.talk
+//        or   easy_talker.exe --read game.talk
 
 #include "speech.nvgt"
 
@@ -1431,7 +1431,7 @@ void et_run_one(et_node@ n) {
 		return;
 	}
 	case NK_ASK: {
-		string answer = input_box("EasyTalk asks", n.text);
+		string answer = input_box("easy talker asks", n.text);
 		if (n.flag) {
 			string f = answer.trim_whitespace().lower();
 			set_var(n.name, make_text(f.length() > 0 and f.substr(0, 1) == "y" ? "yes" : "no"));
@@ -1770,18 +1770,18 @@ void main() {
 		else if (path == "") path = a;
 	}
 	if (path == "") {
-		path = input_box("EasyTalk", "Type the name of the .talk file to run.").trim_whitespace();
+		path = input_box("easy talker", "Type the name of the .talk file to run.").trim_whitespace();
 		if (path == "") exit();
 	}
 	if (!file_exists(path)) {
-		alert("EasyTalk", "I can't find " + path + ". Check the folder and the name.");
+		alert("easy talker", "I can't find " + path + ". Check the folder and the name.");
 		exit();
 	}
 	{
 		int slash = path.find_last("/");
 		if (slash >= 0) g_base_dir = path.substr(0, uint(slash));
 	}
-	show_window("EasyTalk");
+	show_window("easy talker");
 	wait(50);
 	parse_file(path);
 	if (check) {

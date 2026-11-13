@@ -1,10 +1,10 @@
-EASYTALK CHANGELOG
+EASY TALKER CHANGELOG
 
 Version 0.2, November 13, 2026
 
-- New runner in NVGT: easytalk.nvgt, the full EasyTalk language as
+- New runner in NVGT: easy_talker.nvgt, the full easy talker language as
   one program with built-in speech (screen reader or SAPI) and real
-  sound (.wav, .ogg, .mp3). Builds into easytalk.exe for Windows
+  sound (.wav, .ogg, .mp3). Builds into easy_talker.exe for Windows
   with one command.
 - Same word list as 0.1, plus a --log flag that writes everything
   the game says into a text file.
@@ -20,7 +20,7 @@ Version 0.1, November 13, 2026
 
 First working version.
 
-- Runner in Python, standard library only: easytalk.py.
+- Runner in Python, standard library only: easy_talker.py.
 - Run, --check (finds every mistake before playing) and --read
   (reads the program back in plain words) modes.
 - Word list frozen in language.txt: say, set, add, take, lists,

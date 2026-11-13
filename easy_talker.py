@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-EasyTalk runner, version 0.1.
+easy talker runner, version 0.1.
 
-EasyTalk is a very easy scripting language for audio games.
+easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
 Groups of lines end with the word "done". No brackets, no semicolons.
 
 Usage:
-    python easytalk.py program.talk        run a program
-    python easytalk.py --check program.talk   find mistakes without running
-    python easytalk.py --read program.talk    read the program back in plain words
+    python easy_talker.py program.talk        run a program
+    python easy_talker.py --check program.talk   find mistakes without running
+    python easy_talker.py --read program.talk    read the program back in plain words
 
 Everything is written to standard output, so a screen reader speaks it.
 Needs only Python 3.8 or newer. Nothing else to install.
@@ -33,7 +33,7 @@ VERSION = "0.1"
 # ---------------------------------------------------------------
 
 class TalkError(Exception):
-    """A mistake in an EasyTalk program, worded for a person."""
+    """A mistake in an easy talker program, worded for a person."""
 
     def __init__(self, line_no, message):
         self.line_no = line_no

@@ -1,6 +1,6 @@
-EASYTALK, version 0.1
+EASY TALKER, version 0.1
 
-EasyTalk is a very easy scripting language for audio games.
+easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
 Groups end with the word done. No brackets, no semicolons, no
 symbols to balance. It is made for blind beginners: everything is
@@ -9,11 +9,11 @@ sentences.
 
 There are two runners:
 
-1. easytalk.nvgt, the real runner. It builds into one Windows program
-   (easytalk.exe) with speech through your screen reader or SAPI and
-   real sound, built with NVGT. The ready-made easytalk.zip for
+1. easy_talker.nvgt, the real runner. It builds into one Windows program
+   (easy_talker.exe) with speech through your screen reader or SAPI and
+   real sound, built with NVGT. The ready-made easy_talker.zip for
    Windows is shared separately on Google Drive.
-2. easytalk.py, a prototype in plain Python. Handy on Linux and Mac
+2. easy_talker.py, a prototype in plain Python. Handy on Linux and Mac
    or for reading the logic; it needs Python 3.8 or newer.
 
 Both run the same .talk programs and speak the same mistakes.
@@ -21,8 +21,8 @@ Both run the same .talk programs and speak the same mistakes.
 
 WHAT YOU NEED
 
-On Windows: unzip easytalk.zip anywhere, keep the lib folder next to
-easytalk.exe. Nothing else to install. On Linux or Mac, or to build
+On Windows: unzip easy_talker.zip anywhere, keep the lib folder next to
+easy_talker.exe. Nothing else to install. On Linux or Mac, or to build
 the runner yourself: NVGT 0.90.0-dev or newer, or Python 3.8 or
 newer for the prototype runner.
 
@@ -34,17 +34,17 @@ Notepad or any editor.
 
 On Windows:
 
-  easytalk.exe mygame.talk
+  easy_talker.exe mygame.talk
 
-or drag your .talk file onto easytalk.exe. If you just double-click
-easytalk.exe, it asks which file to run. Everything is spoken
+or drag your .talk file onto easy_talker.exe. If you just double-click
+easy_talker.exe, it asks which file to run. Everything is spoken
 through NVDA (or SAPI if no screen reader is running). Questions
 pop up a small dialog where you type and press Enter. Menus work
 with the up and down arrows and Enter.
 
 With Python instead:
 
-  python easytalk.py examples/hello.talk
+  python easy_talker.py examples/hello.talk
 
 Everything the program says is printed as text, so a screen reader
 speaks it. Questions are answered by typing and pressing Enter.
@@ -52,20 +52,20 @@ speaks it. Questions are answered by typing and pressing Enter.
 
 CHECK MODE AND READ ALOUD MODE
 
-  easytalk.exe --check mygame.talk        (or python easytalk.py --check mygame.talk)
+  easy_talker.exe --check mygame.talk        (or python easy_talker.py --check mygame.talk)
 
 Check mode finds mistakes without running the game. It speaks
 every mistake it finds, one line each, like:
   Line 4: I do not know the word 'sya'. Did you mean 'say'?
 
-  easytalk.exe --read mygame.talk         (or python easytalk.py --read mygame.talk)
+  easy_talker.exe --read mygame.talk         (or python easy_talker.py --read mygame.talk)
 
 Read aloud mode reads your program back in plain words, block by
 block, so you can check it by ear.
 
 The NVGT runner also has a speech log:
 
-  easytalk.exe mygame.talk --log speech.txt
+  easy_talker.exe mygame.talk --log speech.txt
 
 Everything the game says is also written into speech.txt, so you
 can review it later or share it when asking for help.

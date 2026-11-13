@@ -1,4 +1,4 @@
-THE EASYTALK WORD LIST, version 0.1
+THE EASY TALKER WORD LIST, version 0.1
 
 This is the frozen list for version 0.1. Every word in it works
 today. Words marked PLANNED are agreed in the design but not built
@@ -183,7 +183,7 @@ words.
 
 MISTAKES
 
-When something is wrong, EasyTalk speaks a full sentence: which
+When something is wrong, easy talker speaks a full sentence: which
 line, what is wrong, how to fix it. Examples:
 
   Line 4: I do not know the word 'sya'. Did you mean 'say'?

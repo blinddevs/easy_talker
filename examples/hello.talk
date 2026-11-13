@@ -1,4 +1,4 @@
-note A first EasyTalk program. Run it with: python easytalk.py examples/hello.talk
+note A first easy talker program. Run it with: python easy_talker.py examples/hello.talk
 
 say "Hello, welcome to my game"
 ask "What is your name?" and keep the answer as player name
