@@ -1,5 +1,22 @@
 EASY TALKER CHANGELOG
 
+Version 0.4, November 14, 2026
+
+- the clock: seconds since the program started, for timers and
+  reaction games.
+- stop every sound stops everything playing at once.
+- Sounds can sit on one side and be quieter: play sound "x.wav"
+  on the left / on the right, and with volume 0 to 100. NVGT
+  runner only; the Python runner plays the sound as it is.
+- New example game: reaction.talk (press space when the bell
+  rings, uses the clock).
+- tests/check_all.sh checks every example on both runners.
+- Python runner now rounds spoken decimals to 3 places, like the
+  NVGT runner.
+- Pan and volume are compiled and parse-tested on Linux, but not
+  yet heard on real speakers - tuning may follow after an ear
+  test on Windows.
+
 Version 0.3, November 13, 2026
 
 - Online play, exactly as designed on November 12: join server ip

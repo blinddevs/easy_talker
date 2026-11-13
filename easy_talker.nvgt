@@ -1,4 +1,4 @@
-// easy talker runner in NVGT, version 0.3.
+// easy talker runner in NVGT, version 0.4.
 // Runs .talk programs: plain English sentences, one action per line,
 // groups end with "done". Made for blind beginners building audio games.
 // Usage: easy_talker.exe game.talk   or   easy_talker.exe --check game.talk
@@ -152,6 +152,7 @@ const int NK_TELL = 23;
 const int NK_SERVER = 24;
 const int NK_SETSHARED = 25;
 const int NK_KEEPSHARED = 26;
+const int NK_STOPALLSND = 27;
 
 // when-handler event kinds
 const int WH_KEY = 0;
@@ -182,6 +183,7 @@ class et_node {
 	array<et_node@> other;    // otherwise body
 	et_def@ defn;             // for calls
 	string keep;              // keep-the-answer name for calls
+	int pan = 0;              // -1 left, 0 middle, 1 right
 }
 
 class et_when {
@@ -924,6 +926,8 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		n.line = line_no;
 		if (w.length() == 1) {
 			n.kind = NK_STOP;
+		} else if (w.length() == 3 and w[1] == "every" and w[2] == "sound") {
+			n.kind = NK_STOPALLSND;
 		} else {
 			n.kind = NK_STOPSND;
 			n.name = "";
@@ -1007,14 +1011,33 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		n.kind = NK_PLAY;
 		n.line = line_no;
 		n.text = toks[2].text;
-		if (w.length() > 3 and w[3] == "on" and w[w.length() - 2] == "repeat" and w[w.length() - 1] == "as") {
+		uint hi = w.length();
+		if (hi >= 3 and w[hi - 3] == "on" and w[hi - 2] == "the" and w[hi - 1] == "left") {
+			n.pan = -1;
+			hi -= 3;
+		} else if (hi >= 3 and w[hi - 3] == "on" and w[hi - 2] == "the" and w[hi - 1] == "right") {
+			n.pan = 1;
+			hi -= 3;
+		} else if (hi >= 3 and w[hi - 3] == "in" and w[hi - 2] == "the" and w[hi - 1] == "middle")
+			hi -= 3;
+		if (hi > 5) {
+			for (uint j = hi - 1; j > 4; j--) {
+				if (w[j - 1] == "with" and w[j] == "volume") {
+					@n.expr = parse_joined(toks, j + 1, hi, line_no);
+					if (@n.expr == null) return idx + 1;
+					hi = j - 1;
+					break;
+				}
+			}
+		}
+		if (hi > 3 and w[3] == "on" and w[hi - 2] == "repeat" and w[hi - 1] == "as") {
 			perr(line_no, "on repeat as needs a name after as.");
 			return idx + 1;
 		}
-		if (w.length() >= 5 and w[3] == "on" and w[4] == "repeat") {
+		if (hi >= 5 and w[3] == "on" and w[4] == "repeat") {
 			n.flag = true;
-			if (w.length() > 5 and w[5] == "as") {
-				for (uint j = 6; j < w.length(); j++) {
+			if (hi > 5 and w[5] == "as") {
+				for (uint j = 6; j < hi; j++) {
 					if (j > 6) n.name += " ";
 					n.name += w[j];
 				}
@@ -1517,6 +1540,8 @@ et_value@ eval(et_expr@ e, int line_no) {
 	case EX_TEXT:
 		return make_text(e.text);
 	case EX_NAME: {
+		if (e.text == "clock" or e.text == "the clock")
+			return make_num(ticks() / 1000.0);
 		et_value@ v;
 		string nm = e.text;
 		if (!g_env.get(nm, @v) and nm.length() > 4 and nm.substr(0, 4) == "the ")
@@ -1823,6 +1848,16 @@ void et_run_one(et_node@ n) {
 			fail(ln, "I could not play " + n.text + ". The file may be broken or a kind I cannot read.");
 			return;
 		}
+		if (n.pan != 0)
+			s.set_pan(-100.0f * float(n.pan));
+		if (@n.expr != null) {
+			et_value@ vol = eval(n.expr, ln);
+			if (g_flow == FLOW_ERROR) return;
+			double vnum = to_number(vol);
+			if (vnum < 0) vnum = 0;
+			if (vnum > 100) vnum = 100;
+			s.set_volume(float(vnum));
+		}
 		if (n.flag) {
 			s.play_looped();
 			if (n.name != "")
@@ -1845,6 +1880,9 @@ void et_run_one(et_node@ n) {
 		}
 		return;
 	}
+	case NK_STOPALLSND:
+		stop_all_sounds();
+		return;
 	case NK_WAIT: {
 		et_value@ v = eval(n.expr, ln);
 		if (g_flow == FLOW_ERROR) return;

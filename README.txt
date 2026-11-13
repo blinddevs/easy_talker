@@ -1,4 +1,4 @@
-EASY TALKER, version 0.3
+EASY TALKER, version 0.4
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -71,13 +71,15 @@ Everything the game says is also written into speech.txt, so you
 can review it later or share it when asking for help.
 
 
-WHAT WORKS IN VERSION 0.3
+WHAT WORKS IN VERSION 0.4
 
 say, set, add, take, lists, ask, ask yes or no, menus with arrow
 keys, if / otherwise if / otherwise, repeat, for each, keep going,
 stop and skip, your own commands with to and give back, include,
 use folder, play sound, stop a looping sound, wait, wait for the
-key, when the key is pressed, random numbers, save and load.
+key, when the key is pressed, random numbers, save and load,
+the clock, stop every sound, sounds on the left or right, and
+sound volume.
 
 Online play: join server ip ... port ... as ..., tell the room,
 tell everyone, set shared, keep shared, when the room hears a

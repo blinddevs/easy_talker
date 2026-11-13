@@ -1,0 +1,24 @@
+note Reaction test: press space as fast as you can when the bell rings.
+note Three rounds. Your best time wins. Needs the sounds folder.
+
+use folder "sounds"
+set best to 0
+
+say "Press space when you hear the bell. Three rounds."
+repeat 3 times
+  say "Get ready..."
+  pick a random number from 2 to 5 and keep it as pause
+  wait pause seconds
+  play sound "bell.wav"
+  set started to the clock
+  wait for the key space
+  set taken to the clock minus started
+  say "You took " and taken and " seconds."
+  if best is 0
+    set best to taken
+  done
+  if taken is less than best
+    set best to taken
+  done
+done
+say "Your best was " and best and " seconds."

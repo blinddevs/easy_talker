@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-easy talker runner, version 0.3.
+easy talker runner, version 0.4.
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -525,6 +525,8 @@ class Parser:
             wi, _ = words(toks)
             if len(wi) == 1:
                 return Cmd("stop", line_no), idx + 1
+            if wi == ["stop", "every", "sound"]:
+                return Cmd("stopallsound", line_no), idx + 1
             # stop <sound name>
             return Cmd("stopsound", line_no,
                        name=" ".join(wi[1:])), idx + 1
@@ -565,14 +567,28 @@ class Parser:
                                          'play sound "step.wav".')
             name = None
             repeat = False
+            pan = 0
             rw = [w.lower() for w, _ in toks]
-            if rw[3:] == ["on", "repeat"]:
+            hi = len(rw)
+            if rw[hi - 3:hi] == ["on", "the", "left"]:
+                pan, hi = -1, hi - 3
+            elif rw[hi - 3:hi] == ["on", "the", "right"]:
+                pan, hi = 1, hi - 3
+            elif rw[hi - 3:hi] == ["in", "the", "middle"]:
+                hi -= 3
+            volume = None
+            for j in range(hi - 1, 4, -1):
+                if rw[j - 1:j + 1] == ["with", "volume"]:
+                    volume = self.parse_joined(toks[j + 1:hi])
+                    hi = j - 1
+                    break
+            if rw[3:hi] == ["on", "repeat"]:
                 repeat = True
-            elif len(rw) > 5 and rw[3:5] == ["on", "repeat"] and rw[5] == "as":
+            elif hi > 5 and rw[3:5] == ["on", "repeat"] and rw[5] == "as":
                 repeat = True
-                name = " ".join(rw[6:])
+                name = " ".join(rw[6:hi])
             return Cmd("play", line_no, file=toks[2][0], repeat=repeat,
-                       name=name), idx + 1
+                       name=name, pan=pan, volume=volume), idx + 1
 
         if first == "wait":
             wi, _ = words(toks)
@@ -915,8 +931,11 @@ def to_number(v):
 
 
 def to_text(v):
-    if isinstance(v, float) and v.is_integer():
-        return str(int(v))
+    if isinstance(v, float):
+        if v.is_integer():
+            return str(int(v))
+        r = round(v, 3)
+        return str(int(r)) if r == int(r) else str(r)
     if isinstance(v, list):
         return ", ".join(to_text(x) for x in v)
     return str(v)
@@ -1166,6 +1185,7 @@ class Runner:
         self.keys = Keys()
         self.net = NetBox()
         self.depth = 0
+        self.started_at = time.monotonic()
 
     # ----- online play ---------------------------------------------
 
@@ -1262,6 +1282,8 @@ class Runner:
             return expr[1]
         if kind == "name":
             name = expr[1]
+            if name in ("clock", "the clock"):
+                return time.monotonic() - self.started_at
             if name not in self.env and name.startswith("the "):
                 name = name[4:]
             if name not in self.env:
@@ -1484,8 +1506,12 @@ class Runner:
                 node.folder if os.path.isabs(node.folder)
                 else os.path.join(self.sound.base_dir, node.folder))
         elif k == "play":
+            # pan and volume need the NVGT runner; the prototype plays
+            # the sound as it is, through the computer's own player
             self.sound.play(node.file, repeat=node.repeat, name=node.name,
                             line_no=ln)
+        elif k == "stopallsound":
+            self.sound.stop_all()
         elif k == "stopsound":
             self.sound.stop(node.name)
         elif k == "wait":
