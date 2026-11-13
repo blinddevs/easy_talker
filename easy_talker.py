@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-easy talker runner, version 0.1.
+easy talker runner, version 0.3.
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -98,7 +98,7 @@ START_WORDS = [
     "load", "note", "done",
 ]
 
-# Words that are planned but not in version 0.1, so we can say so kindly.
+# Words that are planned but not built yet, so we can say so kindly.
 PLANNED = {
 }
 

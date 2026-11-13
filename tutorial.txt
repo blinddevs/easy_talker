@@ -1,0 +1,205 @@
+THE EASY TALKER TUTORIAL
+for absolute beginners, version 0.3
+
+This course teaches you to write your own audio games in easy
+talker. You need nothing but Notepad and the easy talker program.
+Each part is short. Try every example yourself; that is how it
+sticks. Words you type are shown indented, like this:
+
+  say "hello"
+
+
+PART 1. YOUR FIRST GAME
+
+1. Open Notepad.
+2. Type exactly one line:
+
+  say "Hello, world! I made a game."
+
+3. Save the file as hello.talk (in Notepad, pick "All files" in
+   the save dialog so it does not add .txt).
+4. Run it:
+
+  easy_talker.exe hello.talk
+
+You hear your line spoken. That is a game: it is yours, and it
+runs. Every easy talker game is a plain text file of lines like
+this. One line does one thing.
+
+
+PART 2. NAMES HOLD THINGS
+
+A name holds a value so you can use it later. set makes one:
+
+  set score to 0
+  say "Your score is " and score
+
+add and take change numbers:
+
+  add 10 to score
+  take 3 from score
+  say "Now it is " and score
+
+Names can be several words: set best score ever to 100 works.
+Quotes hold text exactly; without quotes, words are names.
+
+
+PART 3. ASKING AND ANSWERING
+
+  ask "What is your name?" and keep the answer as player name
+  say "Nice to meet you, " and player name
+
+ask pops up a box where the player types. and keep the answer as
+puts what they typed into a name. For a yes/no question:
+
+  ask yes or no "Do you like games?" and keep the answer as reply
+  if reply is "yes"
+    say "Me too."
+  done
+
+
+PART 4. CHOICES WITH IF
+
+  if score is more than 10
+    say "You are winning."
+  otherwise if score is 10
+    say "Exactly ten."
+  otherwise
+    say "Keep trying."
+  done
+
+An if group always ends with done. Comparisons you can use: is,
+is not, is more than, is less than, is at least, is at most.
+
+
+PART 5. LOOPS
+
+  repeat 3 times
+    say "Again!"
+  done
+
+  keep going while score is less than 5
+    add 1 to score
+    say "Score is " and score
+  done
+
+stop leaves a loop early; skip jumps to the next round.
+
+
+PART 6. MENUS
+
+  choose from a menu "Main menu" with "Play", "Quit" and keep the choice as pick
+  if pick is "Play"
+    say "Let's go!"
+  done
+
+Menus speak each item as you move with the up and down arrows.
+Enter chooses.
+
+
+PART 7. SOUNDS
+
+Put .wav, .ogg or .mp3 files in a folder called sounds next to
+your game, then:
+
+  use folder "sounds"
+  play sound "drum.wav"
+  play sound "rain.ogg" on repeat as rain
+  stop rain
+
+The examples folder has free sounds to start with.
+
+
+PART 8. KEYS
+
+  when the key space is pressed
+    play sound "jump.wav"
+  done
+
+When your program reaches the end but has when-the-key lines, it
+keeps listening. Escape stops. Key names: letters, numbers, space,
+enter, escape, tab, up, down, left, right.
+
+
+PART 9. LUCK
+
+  pick a random number from 1 to 6 and keep it as dice
+  say "You rolled " and dice
+
+
+PART 10. YOUR OWN WORDS
+
+Teach the language a new command:
+
+  to cheer for someone
+    say "Go, " and someone and ", go!"
+  done
+
+  cheer for "Arvin"
+
+And one that gives something back:
+
+  to roll a dice
+    pick a random number from 1 to 6 and keep it as r
+    give back r
+  done
+
+  roll a dice and keep it as my roll
+
+
+PART 11. SAVING
+
+  save best score to "best.txt"
+  load best score from "best.txt"
+
+One value per file. A missing file is fine: the name starts at 0.
+
+
+PART 12. ONLINE PLAY
+
+One player runs a server; others join it. The server is its own
+.talk file:
+
+  start a server named "my game" on port 5000
+  when a player joins
+    tell everyone player name and " is here"
+  done
+  when a player sends a message
+    tell everyone player name and ": " and the message
+  done
+
+Players join like this:
+
+  join server ip "127.0.0.1" port 5000 as player name
+  tell the room "hello everyone"
+  when the room hears a message
+    say the message
+  done
+
+Values everyone should see are shared:
+
+  set shared score to 10
+
+On the same network it just works. Over the internet the host
+shares an address from a free tunnel like zrok. Full details are
+in language.txt, and the chat and quiz examples in the examples
+folder are ready to run.
+
+
+PART 13. WHEN SOMETHING IS WRONG
+
+  easy_talker.exe --check mygame.talk
+
+Check mode reads every mistake aloud with its line number and a
+guess at what you meant. And:
+
+  easy_talker.exe --read mygame.talk
+
+reads your whole program back in plain words, block by block.
+
+
+WHERE NEXT
+
+Play the games in the examples folder, then change one thing in
+one of them and run it again. Then write the game you wished
+existed. The full word list is language.txt. Have fun!

@@ -1,4 +1,4 @@
-EASY TALKER, version 0.1
+EASY TALKER, version 0.3
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -71,7 +71,7 @@ Everything the game says is also written into speech.txt, so you
 can review it later or share it when asking for help.
 
 
-WHAT WORKS IN VERSION 0.1
+WHAT WORKS IN VERSION 0.3
 
 say, set, add, take, lists, ask, ask yes or no, menus with arrow
 keys, if / otherwise if / otherwise, repeat, for each, keep going,
@@ -79,16 +79,26 @@ stop and skip, your own commands with to and give back, include,
 use folder, play sound, stop a looping sound, wait, wait for the
 key, when the key is pressed, random numbers, save and load.
 
+Online play: join server ip ... port ... as ..., tell the room,
+tell everyone, set shared, keep shared, when the room hears a
+message, when a player joins / leaves / sends a message, and
+start a server named ... on port ....
+
 The full word list with examples is in language.txt.
+A step-by-step beginner course is in tutorial.txt.
 Sample games are in the examples folder. Start with hello.talk,
-then guess.talk.
+then guess.talk. Online examples: chat_server.talk with
+chat_client.talk, and quiz_server.talk with quiz_client.talk.
 
 
 WHAT IS NOT HERE YET
 
-Online play (join server, rooms) is designed but not built.
 Panning sounds left and right, volume and pitch changes, and 3D
 positions need a fuller sound engine and are planned.
+Online play needs one computer to run the server and stay on; over
+the internet the host shares an address from a free tunnel like
+zrok. The two runners can't play with each other online: NVGT with
+NVGT, Python with Python.
 Sound playback in the Python runner uses a free player already on
 your computer (ffplay, paplay, afplay, or Windows winsound for .wav
 files). If none is found, the game still runs and says so once.
@@ -97,11 +107,12 @@ The NVGT runner plays .wav, .ogg and .mp3 itself, no player needed.
 
 TESTED
 
-Both runners compile and pass all checks on Linux. The Python
-runner's text features are run-tested on Linux. The NVGT runner
-was run-tested on Linux for everything except sound, menus, key
-listening and dialogs, which need a real display and sound card -
-so on Windows those parts are still untested. Tell us what breaks
+Both runners compile and pass all checks on Linux, and all example
+games pass --check on both runners. Online play is run-tested on
+Linux: NVGT server with NVGT client, and Python server with Python
+client, including joining, leaving, room messages and shared
+scores. Sound, menus, key listening and dialogs still need a real
+Windows machine, so those are untested there. Tell us what breaks
 and it gets fixed.
 
 

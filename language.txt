@@ -162,23 +162,73 @@ not a mistake: it says a short note and starts the name at 0, so a
 first run of a save-score game works.
 
 
-ONLINE PLAY (PLANNED, not built in 0.1)
+ONLINE PLAY
 
-Agreed in the design talk, for a later version:
+One player runs a server; the others join it. Everything is spoken
+in plain words, and connection trouble says so too.
 
-  join server ip "mygame.example.com" port 5000 as player name
+To join a server (in the player's game):
+
+  join server ip "127.0.0.1" port 5000 as player name
   tell the room "hello everyone"
   when the room hears a message
     say the message
   done
+  when a player joins
+    say player name and " joined"
+  done
+  when a player leaves
+    say player name and " left"
+  done
+
+The ip is the address of the computer running the server. Use
+"127.0.0.1" when it is the same computer. The name after as is how
+others see you; usually you ask for it first and keep the answer.
+
+To run the server (in its own .talk file):
 
   start a server named "my game" on port 5000
   when a player joins
     tell everyone player name and " is here"
   done
+  when a player sends a message
+    tell everyone player name and ": " and the message
+  done
+  when a player leaves
+    tell everyone player name and " left"
+  done
 
-Ports are between 1 and 65535. A bad port will say so in plain
-words.
+tell the room ... sends your words to the server, which decides what
+to do with them (usually it tells everyone). tell everyone ... on
+the server speaks to every player at once. If the server has no
+"when a player sends a message" lines, it simply passes every
+message on to everyone.
+
+Shared names are values everyone sees:
+
+  set shared score to 10        (any side: everyone gets the new value)
+  keep shared score at 0        (server: start it, and give it to
+                                 players when they join)
+
+Inside the "when" lines about players, player name is the player the
+line is about and the message is what they sent, so keep your own
+name in a name of its own if you need it later.
+
+Shared names reach a new player a moment after joining, so wait a
+second before reading them.
+
+Ports are between 1 and 65535. A bad port says so in plain words.
+If the server can't be reached, it says: "The server can't be
+reached. Check your internet and try again."
+
+Who hosts? Someone's computer runs the server and stays on. On the
+same network (same house, same cafe) it just works. Over the
+internet, the host shares an address from a free tunnel such as
+zrok, and players put that address after ip.
+
+One honest limit: the two runners can't play with each other. The
+Windows (NVGT) runner plays with other NVGT runners, and the Python
+prototype plays with other Python runners. Same words, two wires.
 
 
 MISTAKES

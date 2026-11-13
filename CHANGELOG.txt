@@ -1,5 +1,29 @@
 EASY TALKER CHANGELOG
 
+Version 0.3, November 13, 2026
+
+- Online play, exactly as designed on November 12: join server ip
+  ... port ... as ..., tell the room, tell everyone, when the room
+  hears a message, when a player joins / leaves / sends a message,
+  start a server named ... on port ..., and shared names with
+  set shared and keep shared.
+- Both runners got it. The NVGT runner uses ENet; the Python
+  prototype uses plain TCP for testing. The two can't play with
+  each other: NVGT with NVGT, Python with Python.
+- New examples: chat_server.talk and chat_client.talk (a chat
+  room), quiz_server.talk and quiz_client.talk (shared score quiz).
+- New games: dice_duel.talk, rps.talk (rock paper scissors) and
+  story_cave.talk (a tiny choose your path story).
+- New sounds in examples/sounds: lose, coin, rattle and swoosh.
+- New doc: tutorial.txt, a step-by-step beginner course.
+- Small fix: names starting with "the" now also match the same
+  name without it, so "say the message" works like the design.
+- Tested on Linux: both runners compile, all 15 examples pass
+  --check on both runners, and full online games were played
+  between two NVGT runners and between two Python runners on
+  localhost. Sound, menus, keys and dialogs still untested on
+  real Windows.
+
 Version 0.2, November 13, 2026
 
 - New runner in NVGT: easy_talker.nvgt, the full easy talker language as
