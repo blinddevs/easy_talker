@@ -1,0 +1,33 @@
+note The cave of echoes: a tiny choose your path story.
+use folder "sounds"
+set bravery to 0
+
+say "You stand before a dark cave. A cold wind comes from inside."
+play sound "swoosh.wav"
+choose from a menu "What do you do?" with "go in", "call out", "walk away" and keep the choice as move
+
+if move is "go in"
+  play sound "step.wav"
+  say "Your footsteps echo. Something glitters on the ground."
+  choose from a menu "Pick it up?" with "pick it up", "leave it" and keep the choice as move2
+  if move2 is "pick it up"
+    play sound "coin.wav"
+    say "A gold coin! The cave rumbles, but you are already running."
+    add 2 to bravery
+  done
+  if move2 is "leave it"
+    say "Wise. Some glitter bites back."
+    add 1 to bravery
+  done
+done
+if move is "call out"
+  say "Hello? Only your echo answers. Three times."
+  play sound "bell.wav"
+  add 1 to bravery
+done
+if move is "walk away"
+  play sound "swoosh.wav"
+  say "The wind follows you home. Another day, maybe."
+done
+
+say "The end. Bravery: " and bravery and "."

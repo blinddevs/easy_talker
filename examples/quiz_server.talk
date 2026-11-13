@@ -1,0 +1,17 @@
+note A tiny quiz server: it keeps a shared score for the room.
+note Players run quiz_client.talk. Every right answer adds 1 for all.
+
+start a server named "quiz night" on port 5000
+keep shared score at 0
+
+when a player joins
+  tell everyone player name and " is here. Shared score is " and score
+done
+
+when a player sends a message
+  tell everyone player name and " says: " and the message
+done
+
+when a player leaves
+  tell everyone player name and " left"
+done

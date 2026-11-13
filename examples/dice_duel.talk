@@ -1,0 +1,43 @@
+note Dice duel: you against the computer, five rounds each.
+note Higher roll wins the round. Needs the sounds folder.
+
+use folder "sounds"
+set your wins to 0
+set my wins to 0
+
+say "Dice duel! Five rounds. Higher roll takes the round."
+repeat 5 times
+  say "Press enter to roll."
+  wait for the key enter
+  play sound "rattle.wav"
+  wait 1 seconds
+  pick a random number from 1 to 6 and keep it as your roll
+  pick a random number from 1 to 6 and keep it as my roll
+  say "You rolled " and your roll and ". I rolled " and my roll and "."
+  if your roll is more than my roll
+    play sound "bell.wav"
+    say "Your round!"
+    add 1 to your wins
+  done
+  if your roll is less than my roll
+    play sound "drum.wav"
+    say "My round."
+    add 1 to my wins
+  done
+  if your roll is my roll
+    say "A tie. Nobody scores."
+  done
+done
+
+say "Final score: you " and your wins and ", me " and my wins and "."
+if your wins is more than my wins
+  play sound "win.wav"
+  say "You win the duel!"
+done
+if your wins is less than my wins
+  play sound "lose.wav"
+  say "I win this time. Want a rematch?"
+done
+if your wins is my wins
+  say "A perfect tie. Well played."
+done

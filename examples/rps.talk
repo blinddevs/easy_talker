@@ -1,0 +1,71 @@
+note Rock, paper, scissors against the computer. First to 3 wins.
+use folder "sounds"
+set your score to 0
+set my score to 0
+
+say "Rock, paper, scissors. First to 3."
+keep going while your score is less than 3
+  if my score is 3
+    stop
+  done
+  choose from a menu "Rock, paper or scissors?" with "rock", "paper", "scissors" and keep the choice as yours
+  pick a random number from 1 to 3 and keep it as pick
+  if pick is 1
+    set mine to "rock"
+  done
+  if pick is 2
+    set mine to "paper"
+  done
+  if pick is 3
+    set mine to "scissors"
+  done
+  say "I chose " and mine and "."
+  set round to "tie"
+  if yours is "rock"
+    if mine is "paper"
+      set round to "me"
+    done
+    if mine is "scissors"
+      set round to "you"
+    done
+  done
+  if yours is "paper"
+    if mine is "rock"
+      set round to "you"
+    done
+    if mine is "scissors"
+      set round to "me"
+    done
+  done
+  if yours is "scissors"
+    if mine is "paper"
+      set round to "you"
+    done
+    if mine is "rock"
+      set round to "me"
+    done
+  done
+  if round is "you"
+    play sound "bell.wav"
+    say "You take it!"
+    add 1 to your score
+  done
+  if round is "me"
+    play sound "drum.wav"
+    say "I take it."
+    add 1 to my score
+  done
+  if round is "tie"
+    say "A tie. Go again."
+  done
+  say "Score: you " and your score and ", me " and my score and "."
+done
+
+if your score is 3
+  play sound "win.wav"
+  say "You win the match!"
+done
+if my score is 3
+  play sound "lose.wav"
+  say "I win the match. Rematch?"
+done

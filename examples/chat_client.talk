@@ -1,0 +1,26 @@
+note A chat room client in easy talker.
+note The server must be running first. Put its address after ip.
+note Use "127.0.0.1" when the server runs on this same computer.
+
+ask "What is your name?" and keep the answer as player name
+join server ip "127.0.0.1" port 5000 as player name
+
+when the room hears a message
+  say the message
+done
+
+when a player joins
+  say player name and " joined"
+done
+
+when a player leaves
+  say player name and " left"
+done
+
+keep going
+  ask "Say something, or type quit to leave." and keep the answer as words
+  if words is "quit"
+    stop
+  done
+  tell the room words
+done
