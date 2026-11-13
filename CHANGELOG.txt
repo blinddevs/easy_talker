@@ -1,0 +1,26 @@
+EASYTALK CHANGELOG
+
+Version 0.1, November 13, 2026
+
+First working version.
+
+- Runner in Python, standard library only: easytalk.py.
+- Run, --check (finds every mistake before playing) and --read
+  (reads the program back in plain words) modes.
+- Word list frozen in language.txt: say, set, add, take, lists,
+  ask, ask yes or no, arrow-key menus, if / otherwise, repeat,
+  for each, keep going, stop, skip, taught commands (to / give
+  back), include, use folder, play sound, stop sound, wait,
+  wait for the key, when the key is pressed, random numbers,
+  save and load.
+- Spoken errors with line numbers and did-you-mean suggestions.
+- Six example programs in examples/: hello, guess, menu_game with
+  the menus include, sound_toy, dice, save_score.
+- Sound plays through a free player already on the computer
+  (winsound on Windows, ffplay / paplay / afplay / play elsewhere).
+  Without one the game runs and says so once.
+- Tested on Linux only. Not yet tried on Windows or with NVDA.
+
+Planned next: NVGT runner (one Windows program, built-in speech
+and sound), sound panning and volume, online play (join server ip
+... port ...), packing a game into a folder to share.

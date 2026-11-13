@@ -1,0 +1,18 @@
+note Press keys to play sounds. Needs a folder called sounds next to
+note this file, with drum.wav and bell.wav inside. Escape stops.
+
+use folder "sounds"
+
+when the key d is pressed
+  play sound "drum.wav"
+done
+
+when the key b is pressed
+  play sound "bell.wav"
+done
+
+when the key space is pressed
+  say "You pressed space"
+done
+
+say "Sound toy ready. d is drum, b is bell, space speaks, escape stops."

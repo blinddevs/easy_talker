@@ -1,0 +1,13 @@
+note Roll dice until you roll a six.
+
+set rolls to 0
+keep going
+  pick a random number from 1 to 6 and keep it as dice
+  add 1 to rolls
+  say "You rolled " and dice
+  if dice is 6
+    say "A six after " and rolls and " rolls"
+    stop
+  done
+  wait 1 second
+done

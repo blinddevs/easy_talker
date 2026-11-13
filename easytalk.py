@@ -1,0 +1,1413 @@
+#!/usr/bin/env python3
+"""
+EasyTalk runner, version 0.1.
+
+EasyTalk is a very easy scripting language for audio games.
+Every line is a plain English sentence. One line does one thing.
+Groups of lines end with the word "done". No brackets, no semicolons.
+
+Usage:
+    python easytalk.py program.talk        run a program
+    python easytalk.py --check program.talk   find mistakes without running
+    python easytalk.py --read program.talk    read the program back in plain words
+
+Everything is written to standard output, so a screen reader speaks it.
+Needs only Python 3.8 or newer. Nothing else to install.
+Sound uses whatever free player is already on the computer; if there is
+none, the program still runs and says so once.
+"""
+
+import difflib
+import os
+import random
+import shutil
+import subprocess
+import sys
+import time
+
+VERSION = "0.1"
+
+
+# ---------------------------------------------------------------
+# Mistakes, spoken in sentences
+# ---------------------------------------------------------------
+
+class TalkError(Exception):
+    """A mistake in an EasyTalk program, worded for a person."""
+
+    def __init__(self, line_no, message):
+        self.line_no = line_no
+        self.message = message
+        super().__init__("Line %s: %s" % (line_no, message))
+
+
+# ---------------------------------------------------------------
+# Tokenising: split one line into words, keeping quotes exact
+# ---------------------------------------------------------------
+
+def tokenize(line, line_no):
+    """Split a line into (text, was_quoted) tokens.
+
+    Text inside double quotes stays exactly as written.
+    A missing closing quote is a spoken mistake.
+    """
+    tokens = []
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == '"':
+            j = line.find('"', i + 1)
+            if j == -1:
+                raise TalkError(
+                    line_no,
+                    "This quote is never closed. "
+                    "Add a second \" at the end of your text.")
+            tokens.append((line[i + 1:j], True))
+            i = j + 1
+            continue
+        # a plain word runs until the next space or quote
+        j = i
+        while j < n and not line[j].isspace() and line[j] != '"':
+            j += 1
+        tokens.append((line[i:j], False))
+        i = j
+    return tokens
+
+
+def words(tokens):
+    """Just the lowercased word texts (quotes lose their flag)."""
+    return [(t if q else t.lower()) for t, q in tokens], [q for _, q in tokens]
+
+
+# ---------------------------------------------------------------
+# Parsing: lines become a tree of commands
+# ---------------------------------------------------------------
+
+# Every word that can start a line, for "did you mean" help.
+START_WORDS = [
+    "say", "set", "add", "take", "ask", "choose", "if", "otherwise",
+    "repeat", "for", "keep", "stop", "skip", "to", "give", "include",
+    "use", "play", "make", "put", "wait", "when", "pick", "save",
+    "load", "note", "done",
+]
+
+# Words that are planned but not in version 0.1, so we can say so kindly.
+PLANNED = {
+    "join": "joining servers is planned for a later version. "
+            "Version 0.1 has no online play yet.",
+}
+
+
+class Program:
+    def __init__(self):
+        self.body = []          # top level commands
+        self.commands = {}      # taught commands: first word -> definition
+        self.handlers = []      # when the key ... blocks
+
+
+class Def:
+    def __init__(self, line_no, pattern):
+        self.line_no = line_no
+        self.pattern = pattern      # list of words after "to"
+        self.name = pattern[0] if pattern else ""
+        self.body = []
+
+
+class WhenKey:
+    def __init__(self, line_no, key):
+        self.line_no = line_no
+        self.key = key
+        self.body = []
+
+
+class Cmd:
+    """One command: a kind plus whatever it needs."""
+    def __init__(self, kind, line_no, **kw):
+        self.kind = kind
+        self.line_no = line_no
+        self.__dict__.update(kw)
+
+
+class GiveBack(Exception):
+    def __init__(self, value):
+        self.value = value
+
+
+class StopLoop(Exception):
+    pass
+
+
+class SkipLoop(Exception):
+    pass
+
+
+CMP_PHRASES = [
+    ["is", "more", "than"], ["is", "less", "than"],
+    ["is", "at", "least"], ["is", "at", "most"],
+    ["is", "not"], ["is"], ["equals"], ["="],
+    [">"], ["<"], ["=="],
+]
+
+MATH_WORDS = {
+    "plus": "+", "add": "+", "+": "+",
+    "minus": "-", "-": "-",
+    "times": "*", "multiplied": "*", "*": "*",
+    "divided": "/", "/": "/",
+}
+
+
+def find_phrase(ws, phrases, start=0):
+    """Index of the first phrase occurrence in ws, or -1."""
+    for ph in phrases:
+        m = len(ph)
+        for i in range(start, len(ws) - m + 1):
+            if ws[i:i + m] == ph:
+                return i
+    return -1
+
+
+class Parser:
+    def __init__(self, base_dir="."):
+        self.program = Program()
+        self.errors = []
+        self.base_dir = base_dir
+        self.included = set()
+
+    def parse_file(self, path):
+        full = os.path.abspath(path)
+        if full in self.included:
+            return  # including the same file twice is ignored, no loops
+        self.included.add(full)
+        if not os.path.isfile(full):
+            self.errors.append(
+                "Line 0: I can't find %s. Check the folder and the name."
+                % path)
+            return
+        old_base = self.base_dir
+        self.base_dir = os.path.dirname(full)
+        with open(full, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.parse_lines(lines, self.program.body, 0, len(lines),
+                         source=os.path.basename(full))
+        self.base_dir = old_base
+
+    def parse_lines(self, lines, body, lo, hi, source):
+        """Parse lines[lo:hi] into body. Blocks recurse."""
+        i = lo
+        while i < hi:
+            raw = lines[i]
+            line_no = i + 1
+            text = raw.strip()
+            i += 1
+            if not text:
+                continue
+            try:
+                toks = tokenize(text, line_no)
+            except TalkError as e:
+                self.errors.append(str(e))
+                continue
+            ws, quoted = words(toks)
+            first = ws[0] if ws else ""
+            if first == "note":
+                continue
+            if first == "include":
+                if len(toks) < 2 or not quoted[1]:
+                    self.errors.append(
+                        "Line %s: include needs a file name in quotes, "
+                        'like include "menus.talk".' % line_no)
+                    continue
+                inc = toks[1][0]
+                inc_path = inc if os.path.isabs(inc) else os.path.join(
+                    self.base_dir, inc)
+                if not os.path.isfile(inc_path):
+                    self.errors.append(
+                        "Line %s: I can't find %s. "
+                        "Check the folder and the name." % (line_no, inc))
+                    continue
+                self.parse_file(inc_path)
+                continue
+            try:
+                node, i = self.parse_one(lines, lo, hi, i - 1, ws, quoted,
+                                         toks, source)
+                if node is not None:
+                    body.append(node)
+            except TalkError as e:
+                self.errors.append(str(e))
+
+    def parse_block(self, lines, lo, hi, start, source):
+        """Parse until 'done' or 'otherwise'.
+
+        Returns (body, terminator_index): the index of the done/otherwise
+        line itself, so an if can look at what ended its group.
+        """
+        body = []
+        i = start
+        while i < hi:
+            raw = lines[i]
+            line_no = i + 1
+            text = raw.strip()
+            if not text:
+                i += 1
+                continue
+            try:
+                toks = tokenize(text, line_no)
+            except TalkError as e:
+                self.errors.append(str(e))
+                i += 1
+                continue
+            ws, quoted = words(toks)
+            first = ws[0] if ws else ""
+            if first in ("done", "otherwise"):
+                return body, i
+            if first == "note":
+                i += 1
+                continue
+            i += 1
+            try:
+                node, i = self.parse_one(lines, lo, hi, i - 1, ws, quoted,
+                                         toks, source)
+                if node is not None:
+                    body.append(node)
+            except TalkError as e:
+                self.errors.append(str(e))
+        raise TalkError(hi, "A group starting here never ends. "
+                            "Every group needs the word done on its own line.")
+
+    def parse_one(self, lines, lo, hi, idx, ws, quoted, toks, source):
+        """Parse one command (and its block) starting at line idx.
+
+        Returns (node, next_line_index). node may be None.
+        """
+        line_no = idx + 1
+        first = ws[0] if ws else ""
+
+        if first in PLANNED:
+            raise TalkError(line_no, "I know the word '%s', but %s"
+                            % (first, PLANNED[first]))
+
+        if first == "say":
+            return Cmd("say", line_no, exprs=self.parse_joined(toks[1:])), idx + 1
+
+        if first == "set":
+            # set <name ...> to <expr>
+            wi, _ = words(toks)
+            try:
+                to_i = wi.index("to", 1)
+            except ValueError:
+                raise TalkError(line_no, "set needs the word to, like: "
+                                         "set score to 0.")
+            name = " ".join(wi[1:to_i])
+            if not name:
+                raise TalkError(line_no, "set needs a name before to, "
+                                         "like: set score to 0.")
+            rest = toks[to_i + 1:]
+            if not rest:
+                raise TalkError(line_no, "set needs a value after to, "
+                                         "like: set score to 0.")
+            # set pets to a list of "cat", "dog"
+            rw = [t.lower() if not q else t for t, q in rest]
+            if rw[:3] == ["a", "list", "of"]:
+                items = self.split_items(rest[3:])
+                return Cmd("set", line_no, name=name,
+                           expr=("list", items)), idx + 1
+            if rw[:2] == ["a", "random"]:
+                return Cmd("set", line_no, name=name,
+                           expr=self.parse_random(rest, line_no)), idx + 1
+            return Cmd("set", line_no, name=name,
+                       expr=self.parse_joined(rest)), idx + 1
+
+        if first in ("add", "take"):
+            # add 10 to score / take 5 from score
+            wi, _ = words(toks)
+            link = "to" if first == "add" else "from"
+            # adding to a list: add "fish" to pets (same shape)
+            try:
+                li = wi.index(link, 1)
+            except ValueError:
+                raise TalkError(line_no, "%s needs the word %s, like: "
+                                         "%s 10 %s score."
+                                % (first, link, first, link))
+            expr = self.parse_joined(toks[1:li])
+            name = " ".join(wi[li + 1:])
+            if not name:
+                raise TalkError(line_no, "%s needs a name after %s."
+                                % (first, link))
+            return Cmd(first, line_no, name=name, expr=expr), idx + 1
+
+        if first == "ask":
+            # ask yes or no "Play again?" and keep the answer as again
+            wi, _ = words(toks)
+            rest = toks[1:]
+            yesno = False
+            if [w.lower() for w, _ in rest[:3]] == ["yes", "or", "no"]:
+                yesno = True
+                rest = rest[3:]
+            if not rest or not rest[0][1]:
+                raise TalkError(line_no, 'ask needs a question in quotes, '
+                                         'like: ask "Ready?" and keep the '
+                                         'answer as reply.')
+            prompt = rest[0][0]
+            tail = [w.lower() for w, _ in rest[1:]]
+            name = self.parse_keep(tail, line_no, "ask")
+            return Cmd("ask", line_no, prompt=prompt, yesno=yesno,
+                       name=name), idx + 1
+
+        if first == "choose":
+            # choose from a menu "Main menu" with "Play", "Options" and keep
+            # the choice as pick
+            wi, _ = words(toks)
+            if wi[1:3] != ["from", "a"] or len(wi) < 4 or wi[3] != "menu":
+                raise TalkError(line_no, 'choose looks like this: choose from '
+                                         'a menu "Main menu" with "Play", '
+                                         '"Quit" and keep the choice as pick.')
+            rest = toks[4:]
+            if not rest or not rest[0][1]:
+                raise TalkError(line_no, "the menu name needs quotes, like "
+                                         '"Main menu".')
+            title = rest[0][0]
+            rw = [w.lower() for w, _ in rest]
+            try:
+                with_i = rw.index("with")
+            except ValueError:
+                raise TalkError(line_no, 'the menu needs the word with, '
+                                         'then its items in quotes.')
+            tail = rw[with_i + 1:]
+            keep_i = find_phrase(tail, [["and", "keep"]])
+            if keep_i == -1:
+                raise TalkError(line_no, 'the menu needs: and keep the '
+                                         'choice as a name.')
+            items = self.split_items(rest[with_i + 1:][:keep_i])
+            name = self.parse_keep(tail[keep_i:], line_no, "choose")
+            return Cmd("menu", line_no, title=title, items=items,
+                       name=name), idx + 1
+
+        if first == "if":
+            cond = self.parse_condition(toks[1:], line_no)
+            body, i = self.parse_block(lines, lo, hi, idx + 1, source)
+            node = Cmd("if", line_no, branches=[(cond, body)], other=[])
+            # i sits on the line that ended the group: done or otherwise
+            while True:
+                atoks = tokenize(lines[i].strip(), i + 1)
+                aws, _ = words(atoks)
+                if aws[0] == "done":
+                    return node, i + 1
+                if aws[1:2] == ["if"]:
+                    c = self.parse_condition(atoks[2:], i + 1)
+                    b, i = self.parse_block(lines, lo, hi, i + 1, source)
+                    node.branches.append((c, b))
+                    continue
+                b, i = self.parse_block(lines, lo, hi, i + 1, source)
+                node.other = b
+                atoks = tokenize(lines[i].strip(), i + 1)
+                aws, _ = words(atoks)
+                if aws[0] != "done":
+                    raise TalkError(i + 1, "an if group can only have one "
+                                    "plain otherwise, and it comes last.")
+                return node, i + 1
+
+        if first == "otherwise" or first == "done":
+            raise TalkError(line_no, "'%s' without a group above it. "
+                                     "It belongs under an if or a loop."
+                            % first)
+
+        if first == "repeat":
+            wi, _ = words(toks)
+            if wi[-1:] != ["times"]:
+                raise TalkError(line_no, "repeat looks like: repeat 3 times.")
+            expr = self.parse_expr(toks[1:-1])
+            body, i = self.parse_block(lines, lo, hi, idx + 1, source)
+            self.check_done(lines, i, "repeat")
+            return Cmd("repeat", line_no, expr=expr, body=body), i + 1
+
+        if first == "for":
+            wi, _ = words(toks)
+            if wi[1:2] != ["each"]:
+                raise TalkError(line_no, "for looks like: for each pet in pets.")
+            try:
+                in_i = wi.index("in", 2)
+            except ValueError:
+                raise TalkError(line_no, "for needs the word in, like: "
+                                         "for each pet in pets.")
+            item = " ".join(wi[2:in_i])
+            lst = " ".join(wi[in_i + 1:])
+            body, i = self.parse_block(lines, lo, hi, idx + 1, source)
+            self.check_done(lines, i, "for each")
+            return Cmd("for", line_no, item=item, listname=lst,
+                       body=body), i + 1
+
+        if first == "keep":
+            wi, _ = words(toks)
+            if wi[1:2] == ["going"] and wi[2:3] == ["while"]:
+                cond = self.parse_condition(toks[3:], line_no)
+            elif wi[1:2] == ["going"]:
+                cond = None
+            else:
+                raise TalkError(line_no, "keep looks like: keep going, or "
+                                         "keep going while health is more "
+                                         "than 0.")
+            body, i = self.parse_block(lines, lo, hi, idx + 1, source)
+            self.check_done(lines, i, "keep going")
+            return Cmd("keep", line_no, cond=cond, body=body), i + 1
+
+        if first == "stop":
+            wi, _ = words(toks)
+            if len(wi) == 1:
+                return Cmd("stop", line_no), idx + 1
+            # stop <sound name>
+            return Cmd("stopsound", line_no,
+                       name=" ".join(wi[1:])), idx + 1
+
+        if first == "skip":
+            return Cmd("skip", line_no), idx + 1
+
+        if first == "to":
+            pattern = [w.lower() for w, _ in toks[1:]]
+            if not pattern:
+                raise TalkError(line_no, "to needs a name, like: "
+                                         "to greet someone.")
+            body, i = self.parse_block(lines, lo, hi, idx + 1, source)
+            d = Def(line_no, pattern)
+            d.body = body
+            self.check_done(lines, i, "to " + pattern[0])
+            self.program.commands[pattern[0]] = d
+            return None, i + 1
+
+        if first == "give":
+            wi, _ = words(toks)
+            if wi[1:2] != ["back"]:
+                raise TalkError(line_no, "give looks like: give back 42.")
+            return Cmd("give", line_no,
+                       expr=self.parse_joined(toks[2:])), idx + 1
+
+        if first == "use":
+            wi, _ = words(toks)
+            if wi[1:2] != ["folder"] or len(toks) < 3 or not quoted[2]:
+                raise TalkError(line_no, 'use looks like: '
+                                         'use folder "sounds".')
+            return Cmd("usefolder", line_no, folder=toks[2][0]), idx + 1
+
+        if first == "play":
+            wi, _ = words(toks)
+            if wi[1:2] != ["sound"] or len(toks) < 3 or not quoted[2]:
+                raise TalkError(line_no, 'play looks like: '
+                                         'play sound "step.wav".')
+            name = None
+            repeat = False
+            rw = [w.lower() for w, _ in toks]
+            if rw[3:] == ["on", "repeat"]:
+                repeat = True
+            elif len(rw) > 5 and rw[3:5] == ["on", "repeat"] and rw[5] == "as":
+                repeat = True
+                name = " ".join(rw[6:])
+            return Cmd("play", line_no, file=toks[2][0], repeat=repeat,
+                       name=name), idx + 1
+
+        if first == "wait":
+            wi, _ = words(toks)
+            if wi[1:3] == ["for", "the"] and wi[3:4] == ["key"]:
+                key = " ".join(wi[4:])
+                if not key:
+                    raise TalkError(line_no, "wait for the key needs a key "
+                                             "name, like: wait for the key "
+                                             "space.")
+                return Cmd("waitkey", line_no, key=key), idx + 1
+            unit = wi[-1:] or []
+            if unit and unit[0] in ("second", "seconds"):
+                expr = self.parse_expr(toks[1:-1])
+            elif unit and unit[0] in ("minute", "minutes"):
+                expr = ("math", self.parse_expr(toks[1:-1]), "*", ("num", 60))
+            else:
+                expr = self.parse_expr(toks[1:])
+            return Cmd("wait", line_no, expr=expr), idx + 1
+
+        if first == "when":
+            wi, _ = words(toks)
+            if wi[1:3] == ["the", "key"] and wi[-2:] == ["is", "pressed"]:
+                key = " ".join(wi[3:-2])
+            else:
+                raise TalkError(line_no, "when looks like: when the key "
+                                         "space is pressed.")
+            if not key:
+                raise TalkError(line_no, "when the key ... is pressed needs "
+                                         "a key name, like space.")
+            body, i = self.parse_block(lines, lo, hi, idx + 1, source)
+            h = WhenKey(line_no, key)
+            h.body = body
+            self.check_done(lines, i, "when the key")
+            self.program.handlers.append(h)
+            return None, i + 1
+
+        if first == "pick":
+            wi, _ = words(toks)
+            if wi[1:2] != ["a"] or wi[2:3] != ["random"]:
+                raise TalkError(line_no, "pick looks like: pick a random "
+                                         "number from 1 to 6 and keep it "
+                                         "as dice.")
+            expr = self.parse_random(toks[1:], line_no)
+            tail = [w.lower() for w, _ in toks[1:]]
+            keep_i = find_phrase(tail, [["and", "keep"]])
+            if keep_i == -1:
+                raise TalkError(line_no, "pick needs: and keep it as a name.")
+            name = self.parse_keep(tail[keep_i:], line_no, "pick")
+            return Cmd("set", line_no, name=name, expr=expr), idx + 1
+
+        if first == "save":
+            wi, _ = words(toks)
+            try:
+                to_i = wi.index("to", 1)
+            except ValueError:
+                raise TalkError(line_no, 'save looks like: '
+                                         'save score to "scores.txt".')
+            name = " ".join(wi[1:to_i])
+            if len(toks) <= to_i + 1 or not quoted[to_i + 1]:
+                raise TalkError(line_no, "save needs a file name in quotes.")
+            return Cmd("save", line_no, name=name,
+                       file=toks[to_i + 1][0]), idx + 1
+
+        if first == "load":
+            wi, _ = words(toks)
+            try:
+                from_i = wi.index("from", 1)
+            except ValueError:
+                raise TalkError(line_no, 'load looks like: '
+                                         'load best score from '
+                                         '"scores.txt".')
+            name = " ".join(wi[1:from_i])
+            if len(toks) <= from_i + 1 or not quoted[from_i + 1]:
+                raise TalkError(line_no, "load needs a file name in quotes.")
+            return Cmd("load", line_no, name=name,
+                       file=toks[from_i + 1][0]), idx + 1
+
+        # maybe a taught command call
+        if first in self.program.commands:
+            d = self.program.commands[first]
+            args, keep = self.match_call(d, toks, line_no)
+            return Cmd("call", line_no, defn=d, args=args,
+                       keep=keep), idx + 1
+
+        hint = ""
+        close = difflib.get_close_matches(first, START_WORDS +
+                                          list(self.program.commands), n=1)
+        if close:
+            hint = " Did you mean '%s'?" % close[0]
+        raise TalkError(line_no, "I do not know the word '%s'.%s "
+                        "Every line starts with an action word like say, "
+                        "set, play, ask, repeat or if." % (first, hint))
+
+    # ----- expression helpers -------------------------------------
+
+    def check_done(self, lines, i, what):
+        atoks = tokenize(lines[i].strip(), i + 1)
+        aws, _ = words(atoks)
+        if aws[0] != "done":
+            raise TalkError(i + 1, "'otherwise' only belongs to an if "
+                            "group. A %s group ends with done." % what)
+
+    def parse_keep(self, tail, line_no, who):
+        """tail begins at 'and keep the answer as name' (or keep it as)."""
+        if tail[:2] == ["and", "keep"]:
+            tail = tail[2:]
+        if tail[:3] == ["the", "answer", "as"]:
+            name = " ".join(tail[3:])
+        elif tail[:3] == ["the", "choice", "as"]:
+            name = " ".join(tail[3:])
+        elif tail[:2] == ["it", "as"]:
+            name = " ".join(tail[2:])
+        else:
+            raise TalkError(line_no, "%s needs: and keep the answer as a "
+                                     "name." % who)
+        if not name:
+            raise TalkError(line_no, "keep needs a name after as.")
+        return name
+
+    def parse_random(self, toks, line_no):
+        """a random number from <expr> to <expr> (stops before 'and keep')."""
+        wi, _ = words(toks)
+        if wi[:3] != ["a", "random", "number"]:
+            raise TalkError(line_no, "random looks like: a random number "
+                                     "from 1 to 10.")
+        try:
+            from_i = wi.index("from", 3)
+        except ValueError:
+            raise TalkError(line_no, "random needs the word from, like: "
+                                     "a random number from 1 to 10.")
+        keep_i = find_phrase(wi, [["and", "keep"]])
+        end = keep_i if keep_i != -1 else len(wi)
+        # find 'to' between from_i+1 and end, not inside quotes
+        to_i = -1
+        for i in range(from_i + 1, end):
+            if wi[i] == "to":
+                to_i = i
+                break
+        if to_i == -1:
+            raise TalkError(line_no, "random needs the word to, like: "
+                                     "a random number from 1 to 10.")
+        lo = self.parse_expr(toks[from_i + 1:to_i])
+        hi_e = self.parse_expr(toks[to_i + 1:end])
+        return ("random", lo, hi_e)
+
+    def split_items(self, toks):
+        """Split comma/and separated quoted items into expressions."""
+        parts = []
+        current = []
+        for t, q in toks:
+            text = t if q else t.lower()
+            if not q and text in ("and", ","):
+                if current:
+                    parts.append(current)
+                    current = []
+                continue
+            if text.endswith(","):
+                current.append((text[:-1], q))
+                parts.append(current)
+                current = []
+                continue
+            current.append((t, q))
+        if current:
+            parts.append(current)
+        return [self.parse_expr(p) for p in parts]
+
+    def parse_joined(self, toks):
+        """One or more expressions joined by 'and' or 'with' (text join)."""
+        if not toks:
+            return ("text", "")
+        groups = []
+        current = []
+        for t, q in toks:
+            text = t if q else t.lower()
+            if not q and text in ("and", "with"):
+                if current:
+                    groups.append(current)
+                    current = []
+                continue
+            current.append((t, q))
+        if current:
+            groups.append(current)
+        exprs = [self.parse_expr(g) for g in groups]
+        if len(exprs) == 1:
+            return exprs[0]
+        return ("join", exprs)
+
+    def parse_expr(self, toks):
+        """A math expression: terms with plus/minus/times/divided by."""
+        toks = [(t, q) for t, q in toks
+                if (t if q else t.lower()) not in (",",)]
+        if not toks:
+            raise TalkError(0, "something is missing here.")
+        terms = []
+        ops = []
+        current = []
+        for t, q in toks:
+            text = t if q else t.lower()
+            if not q and text in MATH_WORDS and text != "add":
+                # 'multiplied by' and 'divided by': 'by' is skipped below
+                op = MATH_WORDS[text]
+                if current:
+                    terms.append(current)
+                    ops.append(op)
+                    current = []
+                continue
+            if not q and text == "by":
+                continue
+            current.append((t, q))
+        if current:
+            terms.append(current)
+        parsed = [self.parse_term(g) for g in terms]
+        if len(parsed) == 1:
+            return parsed[0]
+        expr = parsed[0]
+        for op, term in zip(ops, parsed[1:]):
+            expr = ("math", expr, op, term)
+        return expr
+
+    def parse_term(self, toks):
+        """One value: quoted text, a number, a random pick, or a name."""
+        if len(toks) == 1:
+            t, q = toks[0]
+            if q:
+                return ("text", t)
+            low = t.lower()
+            try:
+                return ("num", int(low))
+            except ValueError:
+                pass
+            try:
+                return ("num", float(low))
+            except ValueError:
+                pass
+            return ("name", low)
+        wi = [t.lower() if not q else t for t, q in toks]
+        if wi[:2] == ["a", "random"]:
+            return self.parse_random(toks, 0)
+        return ("name", " ".join(wi))
+
+    def parse_condition(self, toks, line_no):
+        wi, _ = words(toks)
+        idx = find_phrase(wi, CMP_PHRASES)
+        if idx == -1:
+            # bare name: true if it holds something
+            return ("cond", self.parse_expr(toks), "truthy", None)
+        m = len(next(ph for ph in CMP_PHRASES if wi[idx:idx + len(ph)] == ph))
+        left = self.parse_expr(toks[:idx])
+        right = self.parse_expr(toks[idx + m:])
+        op = " ".join(wi[idx:idx + m])
+        return ("cond", left, op, right)
+
+    def match_call(self, d, toks, line_no):
+        """Match a call line against a taught command's pattern.
+
+        'a name' or 'an name' in the pattern is a parameter. A literal
+        pattern word that the caller says differently also becomes a
+        parameter, so 'to greet someone' and 'greet "Arvin"' work.
+        A trailing 'and keep the answer as X' catches a give back value.
+        """
+        wi, _ = words(toks)
+        keep = None
+        keep_i = find_phrase(wi, [["and", "keep"]])
+        call_toks = toks
+        if keep_i != -1:
+            keep = self.parse_keep(wi[keep_i:], line_no, "calling")
+            call_toks = toks[:keep_i]
+        args = {}
+        ci = 1  # call tokens index (0 is the command word)
+        pi = 1  # pattern index
+        while pi < len(d.pattern):
+            pw = d.pattern[pi]
+            if pw in ("a", "an") and pi + 1 < len(d.pattern):
+                pname = d.pattern[pi + 1]
+                if ci >= len(call_toks):
+                    raise TalkError(line_no, "'%s' needs a value for %s."
+                                    % (d.name, pname))
+                args[pname] = self.parse_expr([call_toks[ci]])
+                pi += 2
+                ci += 1
+                continue
+            if ci < len(call_toks) and \
+               (call_toks[ci][0].lower() if not call_toks[ci][1]
+                else call_toks[ci][0]) == pw:
+                ci += 1
+                pi += 1
+                continue
+            # pattern word used as a parameter name
+            if ci >= len(call_toks):
+                raise TalkError(line_no, "'%s' needs a value for %s."
+                                % (d.name, pw))
+            args[pw] = self.parse_expr([call_toks[ci]])
+            pi += 1
+            ci += 1
+        if ci < len(call_toks):
+            extra = " ".join(t for t, _ in call_toks[ci:])
+            raise TalkError(line_no, "I did not expect '%s' after %s."
+                            % (extra, d.name))
+        return args, keep
+
+
+# ---------------------------------------------------------------
+# Running
+# ---------------------------------------------------------------
+
+def to_number(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        s = v.strip()
+        try:
+            return int(s)
+        except ValueError:
+            pass
+        try:
+            return float(s)
+        except ValueError:
+            pass
+    return None
+
+
+def to_text(v):
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    if isinstance(v, list):
+        return ", ".join(to_text(x) for x in v)
+    return str(v)
+
+
+def truthy(v):
+    if isinstance(v, (int, float)):
+        return v != 0
+    if isinstance(v, str):
+        return v.strip().lower() not in ("", "no", "false", "0")
+    if isinstance(v, list):
+        return len(v) > 0
+    return bool(v)
+
+
+class SoundBox:
+    """Plays sound files with whatever free player the computer has."""
+
+    def __init__(self):
+        self.warned = False
+        self.looping = {}   # name -> subprocess.Popen
+        self.player = self.find_player()
+        self.base_dir = "."
+        self.sound_folder = None
+
+    def find_player(self):
+        if sys.platform.startswith("win"):
+            try:
+                import winsound  # noqa
+                return "winsound"
+            except ImportError:
+                pass
+        for cand in ("ffplay", "paplay", "aplay", "afplay", "play"):
+            if shutil.which(cand):
+                return cand
+        return None
+
+    def resolve(self, fname):
+        cands = []
+        if self.sound_folder:
+            cands.append(os.path.join(self.sound_folder, fname))
+        cands.append(os.path.join(self.base_dir, fname))
+        cands.append(fname)
+        for c in cands:
+            if os.path.isfile(c):
+                return c
+        return None
+
+    def play(self, fname, repeat=False, name=None, line_no=0):
+        path = self.resolve(fname)
+        if path is None:
+            raise TalkError(line_no, "I can't find %s. Check the folder "
+                            "and the name." % fname)
+        if self.player is None:
+            if not self.warned:
+                print("Note: I found no sound player on this computer, so "
+                      "play sound lines only pretend. The game still runs.")
+                self.warned = True
+            return
+        if self.player == "winsound":
+            import winsound
+            flags = winsound.SND_ASYNC | winsound.SND_FILENAME
+            if repeat:
+                flags |= winsound.SND_LOOP
+            try:
+                winsound.PlaySound(path, flags)
+            except Exception:
+                if not self.warned:
+                    print("Note: Windows can only play .wav sounds, so %s "
+                          "stayed silent." % fname)
+                    self.warned = True
+            return
+        args = {
+            "ffplay": ["ffplay", "-nodisp", "-autoexit", "-loglevel",
+                       "quiet", path],
+            "paplay": ["paplay", path],
+            "aplay": ["aplay", "-q", path],
+            "afplay": ["afplay", path],
+            "play": ["play", "-q", path],
+        }[self.player]
+        if repeat:
+            args = args[:]
+            if self.player == "ffplay":
+                args[1:1] = ["-loop", "0"]
+        try:
+            proc = subprocess.Popen(
+                args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            if not self.warned:
+                print("Note: I could not start the sound player, so %s "
+                      "stayed silent." % fname)
+                self.warned = True
+            return
+        if repeat and name:
+            self.looping[name] = proc
+
+    def stop(self, name):
+        proc = self.looping.pop(name, None)
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        elif self.player == "winsound":
+            import winsound
+            winsound.PlaySound(None, 0)
+
+    def stop_all(self):
+        for name in list(self.looping):
+            self.stop(name)
+
+
+class Keys:
+    """Reads single keys on Windows (msvcrt) or Linux/Mac (termios)."""
+
+    NAMES = {
+        " ": "space", "\r": "enter", "\n": "enter", "\t": "tab",
+        "\x1b": "escape",
+    }
+
+    def __init__(self):
+        self.interactive = sys.stdin.isatty()
+
+    def read_key(self):
+        if not self.interactive:
+            ch = sys.stdin.read(1)
+            return ch
+        if sys.platform.startswith("win"):
+            import msvcrt
+            ch = msvcrt.getwch()
+            if ch in ("\x00", "\xe0"):
+                ch2 = msvcrt.getwch()
+                return {"H": "up", "P": "down", "K": "left",
+                        "M": "right"}.get(ch2, "")
+            return ch
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setraw(fd)
+            ch = sys.stdin.read(1)
+            if ch == "\x1b":
+                # maybe an arrow key escape sequence
+                seq = sys.stdin.read(2)
+                return {"[A": "up", "[B": "down", "[C": "right",
+                        "[D": "left"}.get(seq, "escape")
+            return ch
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    def key_name(self, ch):
+        return self.NAMES.get(ch, ch.lower())
+
+
+class Runner:
+    def __init__(self, program, soundbox=None):
+        self.program = program
+        self.env = {}
+        self.sound = soundbox or SoundBox()
+        self.keys = Keys()
+        self.depth = 0
+
+    # ----- values --------------------------------------------------
+
+    def eval(self, expr, line_no=0):
+        kind = expr[0] if isinstance(expr, tuple) else None
+        if kind == "text":
+            return expr[1]
+        if kind == "num":
+            return expr[1]
+        if kind == "name":
+            name = expr[1]
+            if name not in self.env:
+                raise TalkError(line_no, "I don't know anything called "
+                                "'%s'. Set it first, like: set %s to 0."
+                                % (name, name))
+            return self.env[name]
+        if kind == "join":
+            return "".join(to_text(self.eval(e, line_no)) for e in expr[1])
+        if kind == "list":
+            return [self.eval(e, line_no) for e in expr[1]]
+        if kind == "random":
+            lo = to_number(self.eval(expr[1], line_no))
+            hi = to_number(self.eval(expr[2], line_no))
+            if lo is None or hi is None:
+                raise TalkError(line_no, "a random number needs two "
+                                "numbers, like: a random number from 1 "
+                                "to 10.")
+            lo, hi = int(lo), int(hi)
+            if hi < lo:
+                lo, hi = hi, lo
+            return random.randint(lo, hi)
+        if kind == "math":
+            a = to_number(self.eval(expr[1], line_no))
+            b = to_number(self.eval(expr[3], line_no))
+            if a is None or b is None:
+                raise TalkError(line_no, "I can only do math with numbers.")
+            op = expr[2]
+            if op == "+":
+                return a + b
+            if op == "-":
+                return a - b
+            if op == "*":
+                return a * b
+            if op == "/":
+                if b == 0:
+                    raise TalkError(line_no, "I can't divide by zero. "
+                                    "Nothing can be split into zero parts.")
+                return a / b
+        raise TalkError(line_no, "I could not understand this value.")
+
+    def eval_cond(self, cond, line_no=0):
+        _, left, op, right = cond
+        lv = self.eval(left, line_no)
+        if op == "truthy":
+            return truthy(lv)
+        rv = self.eval(right, line_no)
+        ln, rn = to_number(lv), to_number(rv)
+        if ln is not None and rn is not None:
+            lv, rv = ln, rn
+        else:
+            lv, rv = to_text(lv).lower(), to_text(rv).lower()
+        if op in ("is", "equals", "=", "=="):
+            return lv == rv
+        if op == "is not":
+            return lv != rv
+        if op == "is more than" or op == ">":
+            return lv > rv
+        if op == "is less than" or op == "<":
+            return lv < rv
+        if op == "is at least":
+            return lv >= rv
+        if op == "is at most":
+            return lv <= rv
+        return False
+
+    # ----- input helpers -------------------------------------------
+
+    def ask(self, prompt, line_no):
+        print(to_text(self.eval(prompt, line_no)) if isinstance(prompt, tuple)
+              else prompt)
+        try:
+            answer = input("> ")
+        except EOFError:
+            answer = ""
+        return answer.strip()
+
+    def menu(self, title, items, line_no):
+        labels = [to_text(self.eval(e, line_no)) for e in items]
+        if not labels:
+            raise TalkError(line_no, "this menu has no items.")
+        if not self.keys.interactive:
+            print(title)
+            for i, label in enumerate(labels, 1):
+                print("%d. %s" % (i, label))
+            print("Type the number or the words of your choice.")
+            try:
+                answer = input("> ").strip()
+            except EOFError:
+                answer = ""
+            n = to_number(answer)
+            if n is not None and 1 <= int(n) <= len(labels):
+                return labels[int(n) - 1]
+            for label in labels:
+                if label.lower() == answer.lower():
+                    return label
+            raise TalkError(line_no, "'%s' is not one of the menu choices."
+                            % answer)
+        # interactive: arrow keys speak each item
+        print(title)
+        print("Use the up and down arrows. Enter chooses. "
+              "You hear the item under your finger.")
+        pos = 0
+        print(labels[0])
+        while True:
+            key = self.keys.key_name(self.keys.read_key())
+            if key == "up":
+                pos = (pos - 1) % len(labels)
+                print(labels[pos])
+            elif key == "down":
+                pos = (pos + 1) % len(labels)
+                print(labels[pos])
+            elif key == "enter":
+                print(labels[pos])
+                return labels[pos]
+
+    # ----- running ---------------------------------------------------
+
+    def run_body(self, body):
+        for node in body:
+            self.run_one(node)
+
+    def run_one(self, node):
+        k = node.kind
+        ln = node.line_no
+        if k == "say":
+            print(to_text(self.eval(node.exprs, ln)))
+        elif k == "set":
+            self.env[node.name] = self.eval(node.expr, ln)
+        elif k == "add":
+            value = self.eval(node.expr, ln)
+            current = self.env.get(node.name)
+            if isinstance(current, list):
+                current.append(value)
+            else:
+                n_new, n_old = to_number(value), to_number(current)
+                if n_new is not None and n_old is not None:
+                    self.env[node.name] = n_old + n_new
+                elif current is None:
+                    raise TalkError(ln, "I don't know anything called "
+                                    "'%s'. Set it first." % node.name)
+                else:
+                    self.env[node.name] = to_text(current) + to_text(value)
+        elif k == "take":
+            value = to_number(self.eval(node.expr, ln))
+            current = to_number(self.env.get(node.name))
+            if value is None or current is None:
+                raise TalkError(ln, "take works on numbers, like: "
+                                "take 5 from score.")
+            self.env[node.name] = current - value
+        elif k == "ask":
+            answer = self.ask(("text", node.prompt), ln)
+            if node.yesno:
+                first = answer.strip().lower()[:1]
+                self.env[node.name] = "yes" if first == "y" else "no"
+            else:
+                self.env[node.name] = answer
+        elif k == "menu":
+            self.env[node.name] = self.menu(node.title, node.items, ln)
+        elif k == "if":
+            for cond, body in node.branches:
+                if self.eval_cond(cond, ln):
+                    self.run_body(body)
+                    break
+            else:
+                self.run_body(node.other)
+        elif k == "repeat":
+            times = to_number(self.eval(node.expr, ln))
+            if times is None:
+                raise TalkError(ln, "repeat needs a number, like: "
+                                "repeat 3 times.")
+            for _ in range(int(times)):
+                try:
+                    self.run_body(node.body)
+                except SkipLoop:
+                    continue
+                except StopLoop:
+                    break
+        elif k == "for":
+            lst = self.env.get(node.listname)
+            if not isinstance(lst, list):
+                raise TalkError(ln, "'%s' is not a list. Make one first, "
+                                'like: set %s to a list of "a", "b".'
+                                % (node.listname, node.listname))
+            for value in list(lst):
+                self.env[node.item] = value
+                try:
+                    self.run_body(node.body)
+                except SkipLoop:
+                    continue
+                except StopLoop:
+                    break
+        elif k == "keep":
+            guard = 0
+            while True:
+                if node.cond is not None and not self.eval_cond(node.cond, ln):
+                    break
+                guard += 1
+                if guard > 1000000:
+                    raise TalkError(ln, "this loop ran a million rounds, so "
+                                    "I stopped it. That usually means it "
+                                    "can never finish.")
+                try:
+                    self.run_body(node.body)
+                except SkipLoop:
+                    continue
+                except StopLoop:
+                    break
+        elif k == "stop":
+            raise StopLoop()
+        elif k == "skip":
+            raise SkipLoop()
+        elif k == "give":
+            raise GiveBack(self.eval(node.expr, ln))
+        elif k == "call":
+            self.call(node, ln)
+        elif k == "usefolder":
+            self.sound.sound_folder = (
+                node.folder if os.path.isabs(node.folder)
+                else os.path.join(self.sound.base_dir, node.folder))
+        elif k == "play":
+            self.sound.play(node.file, repeat=node.repeat, name=node.name,
+                            line_no=ln)
+        elif k == "stopsound":
+            self.sound.stop(node.name)
+        elif k == "wait":
+            secs = to_number(self.eval(node.expr, ln))
+            if secs is None:
+                raise TalkError(ln, "wait needs a number, like: "
+                                "wait 2 seconds.")
+            time.sleep(max(0.0, float(secs)))
+        elif k == "waitkey":
+            print("Press %s to go on." % node.key)
+            while True:
+                if self.keys.key_name(self.keys.read_key()) == node.key:
+                    break
+        elif k == "save":
+            value = self.env.get(node.name)
+            if value is None:
+                raise TalkError(ln, "I don't know anything called '%s', "
+                                "so there is nothing to save." % node.name)
+            path = node.file if os.path.isabs(node.file) else \
+                os.path.join(self.sound.base_dir, node.file)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(to_text(value) + "\n")
+        elif k == "load":
+            path = node.file if os.path.isabs(node.file) else \
+                os.path.join(self.sound.base_dir, node.file)
+            if not os.path.isfile(path):
+                # first run with no save file yet: start fresh at 0
+                print("Note: no saved file called %s yet, so %s starts "
+                      "at 0." % (node.file, node.name))
+                self.env[node.name] = 0
+                return
+            with open(path, "r", encoding="utf-8") as f:
+                self.env[node.name] = f.read().strip()
+
+    def call(self, node, ln):
+        d = node.defn
+        if self.depth > 100:
+            raise TalkError(ln, "commands are calling each other too "
+                            "deeply. That usually means one calls itself "
+                            "forever.")
+        saved = dict(self.env)
+        for pname, pexpr in node.args.items():
+            self.env[pname] = self.eval(pexpr, ln)
+        self.depth += 1
+        result = None
+        try:
+            self.run_body(d.body)
+        except GiveBack as g:
+            result = g.value
+        finally:
+            self.depth -= 1
+        # keep new names the command set, drop nothing (simple rules)
+        if node.keep:
+            self.env[node.keep] = result
+        _ = saved
+
+    def run(self):
+        self.run_body(self.program.body)
+        if self.program.handlers:
+            self.key_loop()
+
+    def key_loop(self):
+        names = ", ".join(h.key for h in self.program.handlers)
+        print("Listening for keys: %s. Press escape to stop." % names)
+        while True:
+            ch = self.keys.read_key()
+            name = self.keys.key_name(ch)
+            if name == "escape":
+                break
+            for h in self.program.handlers:
+                if h.key == name:
+                    try:
+                        self.run_body(h.body)
+                    except StopLoop:
+                        return
+                    break
+        self.sound.stop_all()
+
+
+# ---------------------------------------------------------------
+# Read aloud mode
+# ---------------------------------------------------------------
+
+def describe(body, out, indent=0):
+    pad = "  " * indent
+    for node in body:
+        ln = node.line_no
+        k = node.kind
+        if k == "say":
+            if isinstance(node.exprs, tuple) and node.exprs[0] == "text":
+                out.append("%sLine %d: say: %s" % (pad, ln,
+                                                   node.exprs[1]))
+            else:
+                out.append("%sLine %d: say something computed" % (pad, ln))
+        elif k == "set":
+            out.append("%sLine %d: set %s" % (pad, ln, node.name))
+        elif k in ("add", "take"):
+            out.append("%sLine %d: %s into %s" % (pad, ln, k, node.name))
+        elif k == "ask":
+            out.append("%sLine %d: ask, keep the answer as %s"
+                       % (pad, ln, node.name))
+        elif k == "menu":
+            out.append("%sLine %d: a menu called %s" % (pad, ln, node.title))
+        elif k == "if":
+            out.append("%sLine %d: a choice starts" % (pad, ln))
+            for _, b in node.branches:
+                describe(b, out, indent + 1)
+            if node.other:
+                out.append("%s  otherwise:" % pad)
+                describe(node.other, out, indent + 1)
+            out.append("%s  end of the choice" % pad)
+        elif k in ("repeat", "for", "keep"):
+            out.append("%sLine %d: a loop starts" % (pad, ln))
+            describe(node.body, out, indent + 1)
+            out.append("%s  end of the loop" % pad)
+        elif k == "play":
+            out.append("%sLine %d: play the sound %s" % (pad, ln, node.file))
+        elif k == "wait":
+            out.append("%sLine %d: wait" % (pad, ln))
+        elif k == "call":
+            out.append("%sLine %d: do %s" % (pad, ln, node.defn.name))
+        else:
+            out.append("%sLine %d: %s" % (pad, ln, k))
+
+
+# ---------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------
+
+def main(argv):
+    args = [a for a in argv[1:]]
+    check = "--check" in args
+    read_aloud = "--read" in args
+    args = [a for a in args if a not in ("--check", "--read")]
+    if not args:
+        print(__doc__)
+        return 0
+    path = args[0]
+    if not os.path.isfile(path):
+        print("I can't find %s. Check the folder and the name." % path)
+        return 1
+    parser = Parser(base_dir=os.path.dirname(os.path.abspath(path)))
+    parser.parse_file(path)
+    if check:
+        if parser.errors:
+            print("I found %d mistake%s:"
+                  % (len(parser.errors), "s" if len(parser.errors) > 1
+                     else ""))
+            for e in parser.errors:
+                print(e)
+            return 1
+        print("All good. I found no mistakes.")
+        return 0
+    if parser.errors:
+        print("I can't run this yet. Fix these first:")
+        for e in parser.errors:
+            print(e)
+        return 1
+    if read_aloud:
+        out = []
+        describe(parser.program.body, out)
+        for d in parser.program.commands.values():
+            out.append("Your command '%s':" % d.name)
+            describe(d.body, out, 1)
+        for line in out:
+            print(line)
+        return 0
+    sound = SoundBox()
+    sound.base_dir = os.path.dirname(os.path.abspath(path))
+    runner = Runner(parser.program, sound)
+    try:
+        runner.run()
+    except TalkError as e:
+        print(str(e))
+        sound.stop_all()
+        return 1
+    except KeyboardInterrupt:
+        print("Stopped.")
+        sound.stop_all()
+        return 0
+    sound.stop_all()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

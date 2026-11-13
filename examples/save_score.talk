@@ -1,0 +1,11 @@
+note Shows saving and loading. The file best.txt appears next to this
+note program after the first run.
+
+set score to 7
+load best score from "best.txt"
+if score is more than best score
+  say "New best score!"
+  save score to "best.txt"
+otherwise
+  say "The best score is still " and best score
+done

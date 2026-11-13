@@ -1,0 +1,212 @@
+THE EASYTALK WORD LIST, version 0.1
+
+This is the frozen list for version 0.1. Every word in it works
+today. Words marked PLANNED are agreed in the design but not built
+yet.
+
+
+THE RULES
+
+- Every line starts with an action word: say, set, play, ask,
+  repeat, if, and so on.
+- A group of lines ends with the word done on its own line. You
+  never count spaces; indent only so it reads well to you.
+- Text you want shown or spoken goes in quotes. What is inside
+  quotes stays exactly as you wrote it. Names never take quotes.
+- Names can have spaces: player health is one name. Big or small
+  letters do not matter.
+- Join pieces of text with "and" or "with". Both work:
+    say "Score: " and score
+    say "Score: " with score
+- Math works in words or symbols: plus or +, minus or -, times or
+  star, divided by or slash.
+- A line that starts with note is a comment. It does nothing.
+- Files are plain text ending in .talk.
+
+
+REMEMBERING THINGS
+
+  set score to 0
+  add 10 to score
+  take 5 from score
+  set pets to a list of "cat", "dog", "bird"
+  add "fish" to pets
+
+
+TALKING AND ASKING
+
+  say "Game over"
+  say "Score: " and score
+  ask "Ready?" and keep the answer as reply
+  ask yes or no "Play again?" and keep the answer as again
+  choose from a menu "Main menu" with "Play", "Options", "Quit" and keep the choice as pick
+
+A menu reads its items aloud. Move with the arrow keys, choose
+with Enter.
+
+
+DECIDING
+
+  if score is more than 100
+    say "You win"
+  otherwise if score is more than 50
+    say "Nearly there"
+  otherwise
+    say "Keep trying"
+  done
+
+Comparisons: is, is not, is more than, is less than, is at least,
+is at most.
+
+
+REPEATING
+
+  repeat 3 times
+    say "Knock"
+  done
+
+  for each pet in pets
+    say pet
+  done
+
+  keep going while health is more than 0
+    wait 1 second
+  done
+
+  keep going
+    say "Forever, until stop"
+  done
+
+Inside a loop: stop leaves the loop. skip jumps to the next round.
+
+
+YOUR OWN COMMANDS
+
+Teach it a new word with to and done. give back returns a value.
+
+  to greet someone
+    say "Hello " and someone
+  done
+
+  greet "Arvin"
+
+  to show main menu
+    choose from a menu "Main menu" with "Play", "Quit" and keep the choice as pick
+    give back pick
+  done
+
+  show main menu and keep the answer as choice
+
+In a definition, "a name" or "an name" is a hole the caller fills.
+A plain extra word works too: if the caller says something else in
+its place, that word becomes the value, like someone above.
+A taught command works exactly like a built-in one.
+
+
+INCLUDING OTHER FILES
+
+  include "menus.talk"
+  include "scripts/menus.talk"
+
+It pastes that file's commands in at that spot. Including the same
+file twice is ignored, so includes can never loop. A missing file
+says: "Line 1: I can't find menus.talk. Check the folder and the
+name."
+
+
+SOUND
+
+  play sound "explosion.wav"
+  play sound "sounds/drum.wav"
+  use folder "sounds"
+  play sound "drum.wav"
+  play sound "wind.wav" on repeat as wind
+  stop wind
+
+use folder sets one folder for all sounds after it, so names stay
+short. A full path with a folder always works too. A missing file
+is spoken, never silent: "Line 2: I can't find sounds/d.ogg."
+
+PLANNED, not in 0.1: put wind on the left / on the right / in the
+middle, make wind quieter / louder / pitch higher / pitch lower,
+3D positions like "3 steps to the right, 5 steps ahead".
+
+
+KEYS AND TIME
+
+  wait 2 seconds
+  wait for the key space
+
+  when the key space is pressed
+    play sound "jump.wav"
+  done
+
+When a program has when-key groups, it listens for keys at the end
+and says so. Escape stops listening. Key names: space, enter,
+escape, tab, up, down, left, right, and any letter or number.
+
+
+RANDOM
+
+  pick a random number from 1 to 6 and keep it as dice
+  set number to a random number from 1 to 10
+
+
+FILES
+
+  save score to "scores.txt"
+  load best score from "scores.txt"
+
+Each file holds one value. Loading a file that is not there yet is
+not a mistake: it says a short note and starts the name at 0, so a
+first run of a save-score game works.
+
+
+ONLINE PLAY (PLANNED, not built in 0.1)
+
+Agreed in the design talk, for a later version:
+
+  join server ip "mygame.example.com" port 5000 as player name
+  tell the room "hello everyone"
+  when the room hears a message
+    say the message
+  done
+
+  start a server named "my game" on port 5000
+  when a player joins
+    tell everyone player name and " is here"
+  done
+
+Ports are between 1 and 65535. A bad port will say so in plain
+words.
+
+
+MISTAKES
+
+When something is wrong, EasyTalk speaks a full sentence: which
+line, what is wrong, how to fix it. Examples:
+
+  Line 4: I do not know the word 'sya'. Did you mean 'say'?
+  Line 1: I can't find menus.talk. Check the folder and the name.
+  Line 7: This quote is never closed. Add a second " at the end.
+
+Run with --check to hear every mistake before playing.
+
+
+A WHOLE SMALL GAME
+
+  set number to a random number from 1 to 10
+  set tries to 0
+  say "I am thinking of a number from 1 to 10"
+  keep going
+    ask "Your guess?" and keep the answer as guess
+    add 1 to tries
+    if guess is number
+      say "Correct! You needed " and tries and " tries"
+      stop
+    otherwise if guess is more than number
+      say "Too high"
+    otherwise
+      say "Too low"
+    done
+  done

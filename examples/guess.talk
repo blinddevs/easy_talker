@@ -1,0 +1,17 @@
+note The number guessing game from the design.
+
+set number to a random number from 1 to 10
+set tries to 0
+say "I am thinking of a number from 1 to 10"
+keep going
+  ask "Your guess?" and keep the answer as guess
+  add 1 to tries
+  if guess is number
+    say "Correct! You needed " and tries and " tries"
+    stop
+  otherwise if guess is more than number
+    say "Too high"
+  otherwise
+    say "Too low"
+  done
+done

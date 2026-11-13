@@ -1,0 +1,13 @@
+note Shows include, menus and your own commands.
+
+include "menus.talk"
+
+say "Welcome"
+show main menu and keep the answer as choice
+if choice is "Play"
+  say "Let's go"
+otherwise if choice is "Options"
+  say "Nothing to set yet"
+otherwise
+  say "Goodbye"
+done

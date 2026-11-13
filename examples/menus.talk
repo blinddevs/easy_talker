@@ -1,0 +1,6 @@
+note A menu helper you can include in any game.
+
+to show main menu
+  choose from a menu "Main menu" with "Play", "Options", "Quit" and keep the choice as pick
+  give back pick
+done
