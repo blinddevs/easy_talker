@@ -154,6 +154,9 @@ const int NK_SETSHARED = 25;
 const int NK_KEEPSHARED = 26;
 const int NK_STOPALLSND = 27;
 const int NK_WAITANYKEY = 28;
+const int NK_SNDPAN = 29;
+const int NK_SNDVOL = 30;
+const int NK_SNDPITCH = 31;
 
 // when-handler event kinds
 const int WH_KEY = 0;
@@ -1010,6 +1013,53 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		return idx + 1;
 	}
 
+	if (first == "put") {
+		int pan = -2;
+		uint tail = 3;
+		if (w.length() > 4 and w[w.length() - 3] == "on" and w[w.length() - 2] == "the" and w[w.length() - 1] == "left") pan = -1;
+		else if (w.length() > 4 and w[w.length() - 3] == "on" and w[w.length() - 2] == "the" and w[w.length() - 1] == "right") pan = 1;
+		else if (w.length() > 4 and w[w.length() - 3] == "in" and w[w.length() - 2] == "the" and w[w.length() - 1] == "middle") pan = 0;
+		if (pan == -2) {
+			perr(line_no, "put looks like: put wind on the left, on the right, or in the middle.");
+			return idx + 1;
+		}
+		et_node n;
+		n.kind = NK_SNDPAN;
+		n.line = line_no;
+		n.pan = pan;
+		for (uint j = 1; j < w.length() - tail; j++) {
+			if (j > 1) n.name += " ";
+			n.name += w[j];
+		}
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
+	if (first == "make") {
+		et_node n;
+		n.line = line_no;
+		uint tail = 0;
+		if (w.length() > 2 and (w[w.length() - 1] == "quieter" or w[w.length() - 1] == "louder")) {
+			n.kind = NK_SNDVOL;
+			n.pan = w[w.length() - 1] == "quieter" ? -20 : 20;
+			tail = 1;
+		} else if (w.length() > 3 and w[w.length() - 2] == "pitch" and (w[w.length() - 1] == "higher" or w[w.length() - 1] == "lower")) {
+			n.kind = NK_SNDPITCH;
+			n.pan = w[w.length() - 1] == "higher" ? 1 : -1;
+			tail = 2;
+		}
+		if (tail == 0) {
+			perr(line_no, "make looks like: make wind quieter, make wind louder, make wind pitch higher, make wind pitch lower.");
+			return idx + 1;
+		}
+		for (uint j = 1; j < w.length() - tail; j++) {
+			if (j > 1) n.name += " ";
+			n.name += w[j];
+		}
+		body_out.insert_last(@n);
+		return idx + 1;
+	}
+
 	if (first == "play") {
 		if (toks.length() < 3 or w[1] != "sound" or !toks[2].quoted) {
 			perr(line_no, "play looks like: play sound \"step.wav\".");
@@ -1245,7 +1295,7 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	string hint = "";
-	array<string> starters = {"say", "set", "add", "take", "ask", "choose", "if", "otherwise", "repeat", "for", "keep", "stop", "skip", "to", "give", "include", "use", "play", "wait", "when", "pick", "save", "load", "join", "start", "tell", "note", "done"};
+	array<string> starters = {"say", "set", "add", "take", "ask", "choose", "if", "otherwise", "repeat", "for", "keep", "stop", "skip", "to", "give", "include", "use", "play", "put", "make", "wait", "when", "pick", "save", "load", "join", "start", "tell", "note", "done"};
 	array<string>@ dkeys = g_defs.get_keys();
 	for (uint k = 0; k < dkeys.length(); k++) starters.insert_last(dkeys[k]);
 	string close = closest_word(first, starters);
@@ -1417,6 +1467,8 @@ string g_error = "";
 et_value@ g_give_value = null;
 dictionary g_env;
 dictionary g_loops;      // name -> sound@ for looping sounds
+dictionary g_loop_vol;   // name -> current volume 0..100 (NVGT has no getter)
+dictionary g_loop_pitch; // name -> current pitch, 100 is normal
 array<sound@> g_oneshots;
 string g_sound_folder = "";
 int g_pump = 0;
@@ -1931,7 +1983,7 @@ void et_run_one(et_node@ n) {
 		}
 		if (n.pan != 0)
 			s.set_pan(-100.0f * float(n.pan));
-		double vnum = 0;
+		double vnum = 100;
 		if (@n.expr != null) {
 			et_value@ vol = eval(n.expr, ln);
 			if (g_flow == FLOW_ERROR) return;
@@ -1940,18 +1992,22 @@ void et_run_one(et_node@ n) {
 			if (vnum > 100) vnum = 100;
 			s.set_volume(float(vnum));
 		}
+		double pnum = 100;
 		if (@n.expr2 != null) {
 			et_value@ pit = eval(n.expr2, ln);
 			if (g_flow == FLOW_ERROR) return;
-			double pnum = to_number(pit);
+			pnum = to_number(pit);
 			if (pnum < 10) pnum = 10;
 			if (pnum > 400) pnum = 400;
 			s.set_pitch(float(pnum));
 		}
 		if (n.flag) {
 			s.play_looped();
-			if (n.name != "")
+			if (n.name != "") {
 				g_loops.set(n.name, @s);
+				g_loop_vol.set(n.name, vnum);
+				g_loop_pitch.set(n.name, pnum);
+			}
 		} else {
 			s.play();
 			g_oneshots.insert_last(@s);
@@ -1967,7 +2023,48 @@ void et_run_one(et_node@ n) {
 			s.stop();
 			s.close();
 			g_loops.delete(n.name);
+			g_loop_vol.delete(n.name);
+			g_loop_pitch.delete(n.name);
 		}
+		return;
+	}
+	case NK_SNDPAN: {
+		sound@ s;
+		if (!g_loops.get(n.name, @s)) {
+			fail(ln, "There is no sound called " + n.name + " playing. Start it with: play sound \"wind.wav\" on repeat as " + n.name + ".");
+			return;
+		}
+		s.set_pan(-100.0f * float(n.pan));
+		return;
+	}
+	case NK_SNDVOL: {
+		sound@ s;
+		if (!g_loops.get(n.name, @s)) {
+			fail(ln, "There is no sound called " + n.name + " playing. Start it with: play sound \"wind.wav\" on repeat as " + n.name + ".");
+			return;
+		}
+		double cur = 100;
+		g_loop_vol.get(n.name, cur);
+		cur += n.pan;
+		if (cur < 0) cur = 0;
+		if (cur > 100) cur = 100;
+		s.set_volume(float(cur));
+		g_loop_vol.set(n.name, cur);
+		return;
+	}
+	case NK_SNDPITCH: {
+		sound@ s;
+		if (!g_loops.get(n.name, @s)) {
+			fail(ln, "There is no sound called " + n.name + " playing. Start it with: play sound \"wind.wav\" on repeat as " + n.name + ".");
+			return;
+		}
+		double cur = 100;
+		g_loop_pitch.get(n.name, cur);
+		if (n.pan > 0) cur *= 1.2; else cur /= 1.2;
+		if (cur < 10) cur = 10;
+		if (cur > 400) cur = 400;
+		s.set_pitch(float(cur));
+		g_loop_pitch.set(n.name, cur);
 		return;
 	}
 	case NK_STOPALLSND:
@@ -2206,6 +2303,8 @@ void stop_all_sounds() {
 		if (g_loops.get(keys[i], @s)) { s.stop(); s.close(); }
 	}
 	g_loops.delete_all();
+	g_loop_vol.delete_all();
+	g_loop_pitch.delete_all();
 	for (uint i = 0; i < g_oneshots.length(); i++) {
 		g_oneshots[i].stop();
 		g_oneshots[i].close();
@@ -2317,6 +2416,15 @@ void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
 			break;
 		case NK_WAITANYKEY:
 			out_lines.insert_last(pad + "Line " + n.line + ": wait for any key, keep it as " + n.name);
+			break;
+		case NK_SNDPAN:
+			out_lines.insert_last(pad + "Line " + n.line + ": move the sound " + n.name + " to one side");
+			break;
+		case NK_SNDVOL:
+			out_lines.insert_last(pad + "Line " + n.line + ": make the sound " + n.name + " quieter or louder");
+			break;
+		case NK_SNDPITCH:
+			out_lines.insert_last(pad + "Line " + n.line + ": change the pitch of the sound " + n.name);
 			break;
 		case NK_CALL:
 			out_lines.insert_last(pad + "Line " + n.line + ": do " + n.defn.pattern[0]);

@@ -567,6 +567,36 @@ class Parser:
                                          'use folder "sounds".')
             return Cmd("usefolder", line_no, folder=toks[2][0]), idx + 1
 
+        if first == "put":
+            wi, _ = words(toks)
+            for tail, pan in ((["on", "the", "left"], -1),
+                              (["on", "the", "right"], 1),
+                              (["in", "the", "middle"], 0)):
+                if len(wi) > len(tail) + 1 and wi[-len(tail):] == tail:
+                    return Cmd("soundpan", line_no,
+                               name=" ".join(wi[1:-len(tail)]),
+                               pan=pan), idx + 1
+            raise TalkError(line_no, "put looks like: put wind on the "
+                                     "left, on the right, or in the "
+                                     "middle.")
+
+        if first == "make":
+            wi, _ = words(toks)
+            if len(wi) > 2 and wi[-1] in ("quieter", "louder"):
+                return Cmd("soundvol", line_no,
+                           name=" ".join(wi[1:-1]),
+                           delta=(-20 if wi[-1] == "quieter" else 20),
+                           ), idx + 1
+            if len(wi) > 3 and wi[-2] == "pitch" and \
+                    wi[-1] in ("higher", "lower"):
+                return Cmd("soundpitch", line_no,
+                           name=" ".join(wi[1:-2]),
+                           delta=(1 if wi[-1] == "higher" else -1),
+                           ), idx + 1
+            raise TalkError(line_no, "make looks like: make wind quieter, "
+                                     "make wind louder, make wind pitch "
+                                     "higher, make wind pitch lower.")
+
         if first == "play":
             wi, _ = words(toks)
             if wi[1:2] != ["sound"] or len(toks) < 3 or not quoted[2]:
@@ -1603,6 +1633,10 @@ class Runner:
             self.sound.stop_all()
         elif k == "stopsound":
             self.sound.stop(node.name)
+        elif k in ("soundpan", "soundvol", "soundpitch"):
+            # steering a playing sound is NVGT-only, like volume and
+            # pan at play time; the Python runner plays sounds as they are
+            pass
         elif k == "wait":
             secs = to_number(self.eval(node.expr, ln))
             if secs is None:
@@ -1831,6 +1865,15 @@ def describe(body, out, indent=0):
             out.append("%sLine %d: stop the sound %s" % (pad, ln, node.name))
         elif k == "stopallsound":
             out.append("%sLine %d: stop every sound" % (pad, ln))
+        elif k == "soundpan":
+            out.append("%sLine %d: move the sound %s to one side"
+                       % (pad, ln, node.name))
+        elif k == "soundvol":
+            out.append("%sLine %d: make the sound %s quieter or louder"
+                       % (pad, ln, node.name))
+        elif k == "soundpitch":
+            out.append("%sLine %d: change the pitch of the sound %s"
+                       % (pad, ln, node.name))
         elif k == "waitkey":
             out.append("%sLine %d: wait for the key %s" % (pad, ln, node.key))
         elif k == "waitanykey":

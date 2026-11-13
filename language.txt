@@ -135,9 +135,25 @@ use folder sets one folder for all sounds after it, so names stay
 short. A full path with a folder always works too. A missing file
 is spoken, never silent: "Line 2: I can't find sounds/d.ogg."
 
-PLANNED, not in 0.1: put wind on the left / on the right / in the
-middle, make wind quieter / louder / pitch higher / pitch lower,
-3D positions like "3 steps to the right, 5 steps ahead".
+A sound started on repeat as a name can be steered while it
+plays:
+
+  play sound "wind.wav" on repeat as wind
+  put wind on the left
+  put wind in the middle
+  make wind quieter
+  make wind louder
+  make wind pitch higher
+  make wind pitch lower
+
+Quieter and louder step the volume by 20 out of 100. Pitch higher
+and lower step the pitch by a fifth. These only work in the NVGT
+runner, where steering a sound that is not playing is spoken,
+never silent. The Python runner ignores them, like volume and pan
+at play time.
+
+PLANNED, not built yet: 3D positions like "3 steps to the right,
+5 steps ahead".
 
 
 KEYS AND TIME

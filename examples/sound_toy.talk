@@ -1,10 +1,52 @@
 note Press keys to play sounds. Needs a folder called sounds next to
 note this file, with drum.wav and bell.wav inside. Escape stops.
+note n starts a looping rattle you can steer while it plays:
+note l left, r right, m middle, q quieter, o louder, c pitch
+note lower, p pitch higher, x stops it. Steering works in the
+note NVGT runner; the Python runner plays the sounds as they are.
 
 use folder "sounds"
 
 when the key d is pressed
   play sound "drum.wav"
+done
+
+when the key n is pressed
+  play sound "rattle.wav" on repeat as rattle
+  say "Rattle looping. Steer it with l r m, q o, c p. x stops it."
+done
+
+when the key l is pressed
+  put rattle on the left
+done
+
+when the key r is pressed
+  put rattle on the right
+done
+
+when the key m is pressed
+  put rattle in the middle
+done
+
+when the key q is pressed
+  make rattle quieter
+done
+
+when the key o is pressed
+  make rattle louder
+done
+
+when the key c is pressed
+  make rattle pitch lower
+done
+
+when the key p is pressed
+  make rattle pitch higher
+done
+
+when the key x is pressed
+  stop rattle
+  say "Rattle stopped."
 done
 
 when the key b is pressed
@@ -15,4 +57,4 @@ when the key space is pressed
   say "You pressed space"
 done
 
-say "Sound toy ready. d is drum, b is bell, space speaks, escape stops."
+say "Sound toy ready. d is drum, b is bell, n starts the rattle, space speaks, escape stops."

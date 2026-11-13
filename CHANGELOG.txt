@@ -1,5 +1,22 @@
 EASY TALKER CHANGELOG
 
+Version 0.7, November 14, 2026
+
+- A looping sound can be steered while it plays: put wind on the
+  left / on the right / in the middle, make wind quieter /
+  louder (steps of 20 out of 100), make wind pitch higher /
+  lower (steps of a fifth). NVGT runner only; the Python runner
+  ignores these, like volume and pan at play time. The NVGT
+  runner tracks the current volume and pitch itself, because the
+  sound engine cannot read them back.
+- Steering a sound that is not playing speaks a clear message
+  with the line number instead of failing silently (NVGT).
+- sound_toy.talk now shows the steering: n starts a looping
+  rattle, keys move it and change volume and pitch, x stops it.
+- Parse- and compile-tested on Linux on both runners; all 18
+  examples pass --check. The steering itself needs a Windows
+  machine with sound to hear.
+
 Version 0.6, November 14, 2026
 
 - say ... without interrupting: the words queue after whatever is
