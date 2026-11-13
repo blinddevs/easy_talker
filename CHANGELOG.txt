@@ -1,5 +1,17 @@
 EASY TALKER CHANGELOG
 
+Version 0.9, November 14, 2026
+
+- The tutorial caught up with the language. New Part 13 (time
+  and quick keys: the clock, timed key waits, say without
+  interrupting) and Part 14 (sound places and steering). The old
+  Part 13 on mistakes is now Part 15. Every new snippet is
+  run-tested on both runners and gives identical output.
+- Stale pointers fixed: README and language.txt no longer say
+  pan/volume/pitch are "planned" (they shipped in 0.4-0.7), and
+  the zrok mention now points to playing_online.txt.
+- All 18 examples and all 10 error tests pass on both runners.
+
 Version 0.8, November 14, 2026
 
 - Error-hunting pass on both runners. Found and fixed two places

@@ -1,5 +1,5 @@
 THE EASY TALKER TUTORIAL
-for absolute beginners, version 0.3
+for absolute beginners, version 0.9
 
 This course teaches you to write your own audio games in easy
 talker. You need nothing but Notepad and the easy talker program.
@@ -181,12 +181,52 @@ Values everyone should see are shared:
   set shared score to 10
 
 On the same network it just works. Over the internet the host
-shares an address from a free tunnel like zrok. Full details are
-in language.txt, and the chat and quiz examples in the examples
-folder are ready to run.
+needs a public address; playing_online.txt walks through the
+free ways to get one, step by step. The chat and quiz examples
+in the examples folder are ready to run.
 
 
-PART 13. WHEN SOMETHING IS WRONG
+PART 13. TIME AND QUICK KEYS
+the clock counts seconds since your game started. It is how
+reaction games work:
+
+  say "Press space!"
+  set started to the clock
+  wait for the key space
+  set taken to the clock minus started
+  say "You took " and taken and " seconds."
+You can also wait for any key, with or without a time limit:
+
+  wait 2 seconds for a key and keep it as pressed
+  if pressed is ""
+    say "Too slow!"
+  done
+When several lines speak close together, add "without
+interrupting" to the end of a say line and it queues after what
+is still being spoken instead of cutting it off:
+
+  say "Round " and round without interrupting
+
+
+PART 14. SOUND PLACES AND STEERING
+A sound can sit on one side, be quieter, or change pitch:
+
+  play sound "wind.wav" on the left
+  play sound "rain.ogg" with volume 40
+  play sound "coin.wav" with pitch 150
+A looping sound started "on repeat as" a name can be steered
+while it plays:
+
+  play sound "wind.wav" on repeat as wind
+  put wind on the right
+  make wind quieter
+  make wind pitch higher
+Sides, volume, pitch and steering work in the easy talker
+program (the NVGT runner). The Python runner plays every sound
+as it is.
+
+
+PART 15. WHEN SOMETHING IS WRONG
 
   easy_talker.exe --check mygame.talk
 

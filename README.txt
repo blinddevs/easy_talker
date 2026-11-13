@@ -1,4 +1,4 @@
-EASY TALKER, version 0.8
+EASY TALKER, version 0.9
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -98,12 +98,12 @@ chat_client.talk, and quiz_server.talk with quiz_client.talk.
 
 WHAT IS NOT HERE YET
 
-Panning sounds left and right, volume and pitch changes, and 3D
-positions need a fuller sound engine and are planned.
+3D sound positions are planned. Panning, volume, pitch and
+steering a looping sound already work in the NVGT runner.
 Online play needs one computer to run the server and stay on; over
-the internet the host shares an address from a free tunnel like
-zrok. The two runners can't play with each other online: NVGT with
-NVGT, Python with Python.
+the internet the host needs a public address - playing_online.txt
+shows the free ways. The two runners can't play with each other
+online: NVGT with NVGT, Python with Python.
 Sound playback in the Python runner uses a free player already on
 your computer (ffplay, paplay, afplay, or Windows winsound for .wav
 files). If none is found, the game still runs and says so once.

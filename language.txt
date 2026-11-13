@@ -256,8 +256,9 @@ reached. Check your internet and try again."
 
 Who hosts? Someone's computer runs the server and stays on. On the
 same network (same house, same cafe) it just works. Over the
-internet, the host shares an address from a free tunnel such as
-zrok, and players put that address after ip.
+internet, the host needs a public address; playing_online.txt
+walks through the free ways to get one. Players put that address
+after ip.
 
 One honest limit: the two runners can't play with each other. The
 Windows (NVGT) runner plays with other NVGT runners, and the Python
