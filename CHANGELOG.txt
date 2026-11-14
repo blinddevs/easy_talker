@@ -1,3 +1,10 @@
+## v0.16 - 2026-11-14
+
+- New example game: examples/echo_shot.talk - a coin plays on the
+  left, in the middle or on the right; match the side with the arrow
+  keys before time runs out. Exercises pan, timed keys and scoring.
+  Stereo sides need easy_talker.exe; the Python runner plays centered.
+
 ## v0.15 - 2026-11-14
 
 - Tutorial grew two parts: PART 16 teaches lists (a list of, add to,

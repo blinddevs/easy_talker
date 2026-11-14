@@ -1,0 +1,44 @@
+note Echo shot: a coin sound plays on the left, in the middle or on
+note the right. Press the left, down or right arrow to match the side
+note before the time runs out. Ten rounds; count your hits.
+note The sides are real stereo only in easy_talker.exe (the NVGT
+note runner). The Python runner plays every sound in the middle.
+
+use folder "sounds"
+say "Echo shot! A coin plays on the left, in the middle, or on the right. Press the left arrow for left, the down arrow for the middle, and the right arrow for right. Ten rounds!"
+wait 2 seconds
+
+set hits to 0
+set round to 0
+keep going while round is less than 10
+  add 1 to round
+  pick a random number from 1 to 3 and keep it as side
+  if side is 1
+    play sound "coin.wav" on the left
+    set want to "left"
+  done
+  if side is 2
+    play sound "coin.wav" in the middle
+    set want to "down"
+  done
+  if side is 3
+    play sound "coin.wav" on the right
+    set want to "right"
+  done
+  wait 2 seconds for a key and keep it as pressed
+  if pressed is want
+    add 1 to hits
+    play sound "bell.wav"
+    say "Hit!"
+  done
+  if pressed is not want
+    play sound "rattle.wav"
+    say "Miss."
+  done
+  wait 1 second
+done
+
+say "Done! You hit " and hits and " out of 10."
+if hits is 10
+  say "A perfect ear!"
+done
