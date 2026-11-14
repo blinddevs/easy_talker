@@ -90,6 +90,7 @@ start a server named ... on port ....
 The full word list with examples is in language.txt.
 A step-by-step beginner course is in tutorial.txt.
 How to connect computers for online games is in playing_online.txt.
+How your games talk and where to find more voices is in docs/voices.txt.
 Sample games are in the examples folder. Start with hello.talk,
 then guess.talk. monster_hunt.talk is the biggest demo: a menu-
 driven cave battle. Online examples: chat_server.talk with

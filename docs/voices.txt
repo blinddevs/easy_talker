@@ -1,0 +1,71 @@
+VOICES AND SPEECH IN EASY TALKER
+
+How your game talks
+
+On Windows, easy_talker.exe speaks through your screen reader
+(NVDA, JAWS and friends). If no screen reader is running, it
+falls back to SAPI, the speech built into Windows. The voice the
+player hears is the voice of their screen reader, so two players
+can hear the same game in different voices.
+
+The Python reader (easy_talker.py) prints everything as text. A
+screen reader reads that text aloud on its own.
+
+Changing the voice
+
+You change the voice in the screen reader, not in easy talker:
+
+- NVDA: press NVDA and control and v for voice settings. Choose
+  the synthesizer (NVDA control and s) and its voice, speed and
+  pitch.
+- SAPI voices: Windows Settings, Time and Language, Speech.
+  Anything installed there shows up for SAPI-using programs.
+
+More voices to try
+
+These are open source projects from the speech world. They are
+not part of easy talker; they are places to find or watch
+voices. We keep their licenses with them so you know what you
+may do with each one.
+
+- SharpVox TTS
+  https://github.com/dectalk/SharpVoxTTS
+  MIT license (free to use and share). An experimental offline
+  synthesizer from the DECtalk team, built on old research
+  papers. English, and early Japanese. Young but worth watching
+  if you like robot-classic voices.
+
+- DECtalk, modern builds
+  https://github.com/dectalk/dectalk
+  The classic DECtalk voice rebuilt for modern systems. Its
+  license is not standard; read the license file in the repo
+  before sharing or bundling it.
+
+- Microsoft Sam, Mike and Mary, rebuilt
+  https://github.com/KamiKitsune420/ms-sam-mike-mary-decomp
+  The old Windows XP SAPI voices, rebuilt sample-accurate in
+  portable C. The license is not standard either; read it in the
+  repo first. The voices themselves come from Microsoft.
+
+- soundWave
+  https://github.com/OnjLouis/soundWave
+  Renders text into WAV sound files through NVDA's speech
+  synthesizers. That idea matters for games: pre-made spoken
+  lines sound identical on every computer, and can be panned or
+  pitched like any sound. The repo has no license file, so ask
+  the author before copying any code from it.
+
+- ElevenLabsTTS
+  https://github.com/akse0435/ElevenLabsTTS
+  An NVDA driver that speaks through the ElevenLabs cloud
+  service. No license file; also needs a paid API key, so it is
+  a pattern to learn from rather than a voice to ship.
+
+- Sweet TTS (Android)
+  https://github.com/swarup-developer/sweet-tts
+  An accessible Android speech engine. No license file. Only
+  interesting if easy talker ever reaches phones.
+
+A note on licenses: MIT means do what you like, keep the credit
+line. No license file means all rights reserved: look, learn,
+but do not copy code without asking the author.

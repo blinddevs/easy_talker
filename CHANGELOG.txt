@@ -1,3 +1,10 @@
+## v0.14 - 2026-11-14
+
+- New guide: docs/voices.txt - how your games talk on Windows (screen
+  reader or SAPI), how players change the voice they hear, and a list
+  of open source voice projects to try or watch, each with its license
+  and a credit link.
+
 ## v0.13 - 2026-11-14
 
 - Runner drift audit: every example was read aloud (--read) on both
