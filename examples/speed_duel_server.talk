@@ -1,0 +1,49 @@
+note Speed duel server. Players race to press space after GO.
+note Run this first, then every player runs speed_duel_client.talk.
+note Rounds run by themselves forever, about one every ten seconds.
+
+start a server named "speed duel" on port 5000
+set go to "no"
+set shared round to 0
+set shared winner to ""
+
+when a player joins
+  tell everyone player name and " is here."
+done
+
+when a player sends a message
+  if the message is "pressed"
+    if go is "yes"
+      if winner is ""
+        set shared winner to player name
+        tell everyone player name and " wins round " and round and "!"
+      otherwise
+        tell everyone player name and " was too slow. " and winner and " got it."
+      done
+    otherwise
+      tell everyone player name and " pressed too soon! Wait for GO."
+    done
+  done
+done
+
+when a player leaves
+  tell everyone player name and " left the duel."
+done
+
+note The main loop runs the rounds. Events are still heard
+note during the waits.
+keep going
+  set shared winner to ""
+  set go to "no"
+  tell everyone "Get ready... wait for GO!"
+  pick a random number from 2 to 5 and keep it as pause
+  wait pause seconds
+  set go to "yes"
+  set shared round to round plus 1
+  tell everyone "GO! Press space!"
+  wait 4 seconds
+  if winner is ""
+    tell everyone "Nobody pressed in time!"
+    set go to "no"
+  done
+done

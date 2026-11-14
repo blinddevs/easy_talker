@@ -1,5 +1,24 @@
 EASY TALKER CHANGELOG
 
+Version 0.10, November 14, 2026
+
+- Real bug fixed in the Python runner: when several room messages
+  arrived together, a when-the-room-hears handler could swallow
+  the next message and repeat the current one, because the
+  network pump ran again from inside the handler. The NVGT
+  runner already guarded against this; the Python runner now
+  does the same. Found while stress-testing message bursts;
+  verified fixed with a three-round scripted duel.
+- New example pair: speed_duel_server.talk and
+  speed_duel_client.talk. Players race to press space after GO;
+  the server runs rounds by itself forever. Run-tested on Linux
+  Python-vs-Python (three rounds) and NVGT-vs-NVGT (five
+  rounds): wins, too-slow and too-soon messages, joins mid-game
+  all behave.
+- chat_server.talk's zrok mention now points to
+  playing_online.txt.
+- All 20 examples and all 10 error tests pass on both runners.
+
 Version 0.9, November 14, 2026
 
 - The tutorial caught up with the language. New Part 13 (time

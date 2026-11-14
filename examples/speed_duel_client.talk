@@ -1,0 +1,29 @@
+note Speed duel client. Wait for GO, then press space as fast as
+note you can. Run speed_duel_server.talk on the host first.
+note Change the ip to the host's address; 127.0.0.1 is this computer.
+
+ask "What is your name?" and keep the answer as player name
+join server ip "127.0.0.1" port 5000 as player name
+note Inside "when a player" lines, player name means the other player,
+note so keep your own name in a name of its own before you need it.
+set my name to player name
+note Shared names arrive a moment after joining, so give them a second.
+wait 1 seconds
+
+when the room hears a message
+  say the message
+done
+
+when the key space is pressed
+  tell the room "pressed"
+done
+
+when a player joins
+  say player name and " joined the duel"
+done
+
+when a player leaves
+  say player name and " left the duel"
+done
+
+say "Welcome " and my name and "! Round " and round and " is starting. Wait for GO, then press space!"

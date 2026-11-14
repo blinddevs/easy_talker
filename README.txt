@@ -1,4 +1,4 @@
-EASY TALKER, version 0.9
+EASY TALKER, version 0.10
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
@@ -93,7 +93,7 @@ How to connect computers for online games is in playing_online.txt.
 Sample games are in the examples folder. Start with hello.talk,
 then guess.talk. monster_hunt.talk is the biggest demo: a menu-
 driven cave battle. Online examples: chat_server.talk with
-chat_client.talk, and quiz_server.talk with quiz_client.talk.
+chat_client.talk, quiz_server.talk with quiz_client.talk, and speed_duel_server.talk with speed_duel_client.talk.
 
 
 WHAT IS NOT HERE YET

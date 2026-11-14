@@ -1305,6 +1305,9 @@ class Runner:
         self.net = NetBox()
         self.depth = 0
         self.started_at = time.monotonic()
+        # set while a when-handler runs, so a nested poll_net from the
+        # handler's own lines does not eat the next queued message
+        self._in_handler = 0
 
     # ----- online play ---------------------------------------------
 
@@ -1313,7 +1316,11 @@ class Runner:
             if h.what != what:
                 continue
             try:
-                self.run_body(h.body)
+                self._in_handler += 1
+                try:
+                    self.run_body(h.body)
+                finally:
+                    self._in_handler -= 1
             except (StopLoop, TalkError) as e:
                 if isinstance(e, TalkError):
                     print(e)
@@ -1322,7 +1329,7 @@ class Runner:
         return any(h.what == what for h in self.program.handlers)
 
     def poll_net(self):
-        if not self.net.active:
+        if not self.net.active or self._in_handler:
             return
         while True:
             try:

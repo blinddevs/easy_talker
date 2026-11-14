@@ -2,8 +2,8 @@ note A chat room server in easy talker.
 note Run it first, then friends run chat_client.talk to join.
 note Everyone who wants to play must be able to reach this computer:
 note on the same network it just works. Over the internet, the player
-note who runs the server shares their address, for example with a free
-note tunnel like zrok. Others put that address after the word ip.
+note who runs the server shares their address - playing_online.txt
+note shows the free ways to get one. Others put that address after ip.
 
 start a server named "our chat room" on port 5000
 
