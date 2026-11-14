@@ -925,6 +925,8 @@ class Parser:
         if current:
             terms.append(current)
         parsed = [self.parse_term(g) for g in terms]
+        if not parsed:
+            raise TalkError(0, "something is missing here.")
         if len(parsed) == 1:
             return parsed[0]
         expr = parsed[0]

@@ -320,6 +320,12 @@ et_expr@ et_parse_term(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
 	}
 	array<string> w;
 	tok_words(toks, w);
+	// skip "by" words, like the Python runner does
+	while (lo < hi and !toks[lo].quoted and w[lo] == "by") lo++;
+	if (lo >= hi) {
+		perr(line_no, "something is missing here.");
+		return null;
+	}
 	if (hi - lo >= 3 and w[lo] == "a" and w[lo + 1] == "random" and w[lo + 2] == "one") {
 		if (hi - lo < 5 or w[lo + 3] != "of") {
 			perr(line_no, "a random one looks like: a random one of pets.");
@@ -381,9 +387,12 @@ et_expr@ et_parse_term(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
 	}
 	// multiword name
 	string nm = "";
+	bool first_word = true;
 	for (uint i = lo; i < hi; i++) {
-		if (i > lo) nm += " ";
+		if (!toks[i].quoted and w[i] == "by") continue;
+		if (!first_word) nm += " ";
 		nm += w[i];
+		first_word = false;
 	}
 	e.kind = EX_NAME;
 	e.text = nm;
