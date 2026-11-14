@@ -210,6 +210,7 @@ class et_token {
 // ---------- parser state ----------
 array<string> g_errors;
 dictionary g_defs;
+array<string> g_def_order;
 array<et_when@> g_handlers;
 dictionary g_included;
 string g_base_dir = ".";
@@ -1021,6 +1022,7 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		require_done(lines, i, "to " + d.pattern[0]);
 		d.body = blk;
 		g_defs.set(d.pattern[0], @d);
+		g_def_order.insert_last(d.pattern[0]);
 		return i + 1;
 	}
 
@@ -2619,11 +2621,10 @@ void main() {
 	if (read_aloud) {
 		array<string> lines;
 		describe(g_root, lines, 0);
-		array<string>@ dkeys = g_defs.get_keys();
-		for (uint i = 0; i < dkeys.length(); i++) {
+		for (uint i = 0; i < g_def_order.length(); i++) {
 			et_def@ d;
-			if (g_defs.get(dkeys[i], @d)) {
-				lines.insert_last("Your command '" + dkeys[i] + "':");
+			if (g_defs.get(g_def_order[i], @d)) {
+				lines.insert_last("Your command '" + g_def_order[i] + "':");
 				describe(d.body, lines, 1);
 			}
 		}

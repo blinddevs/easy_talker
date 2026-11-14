@@ -1,3 +1,13 @@
+## v0.13 - 2026-11-14
+
+- Runner drift audit: every example was read aloud (--read) on both
+  readers and compared word for word. Two drifts found and fixed:
+  the Python reader said "take into" instead of "take from", and the
+  NVGT reader listed your own commands in abc order instead of the
+  order you wrote them.
+- New test: tests/check_read.sh compares the two --read descriptions
+  of every example, so the readers can never drift apart quietly.
+
 ## v0.12 - 2026-11-14
 
 - Lists grew up: "item 2 of pattern" reads one item (counting from 1),

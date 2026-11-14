@@ -1935,7 +1935,9 @@ def describe(body, out, indent=0):
         elif k == "set":
             out.append("%sLine %d: set %s" % (pad, ln, node.name))
         elif k in ("add", "take"):
-            out.append("%sLine %d: %s into %s" % (pad, ln, k, node.name))
+            link = "into" if k == "add" else "from"
+            out.append("%sLine %d: %s %s %s" % (pad, ln, k, link,
+                                                node.name))
         elif k == "ask":
             out.append("%sLine %d: ask, keep the answer as %s"
                        % (pad, ln, node.name))

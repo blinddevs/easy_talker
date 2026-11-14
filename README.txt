@@ -1,4 +1,4 @@
-EASY TALKER, version 0.12
+EASY TALKER, version 0.13
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.
