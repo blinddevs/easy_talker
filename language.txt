@@ -32,6 +32,17 @@ REMEMBERING THINGS
   set pets to a list of "cat", "dog", "bird"
   add "fish" to pets
 
+Working with one list item:
+
+  set first to item 1 of pets
+  pick one of pets and keep it as pet
+  set how many to the count of pets
+
+item counts from 1. Asking for an item that is not there, like
+item 9 of a list of 3, is a spoken mistake, never silent.
+pick one of chooses a random item. the count of tells you how
+many things a list holds.
+
 
 TALKING AND ASKING
 
@@ -128,6 +139,8 @@ SOUND
   play sound "sounds/drum.wav"
   use folder "sounds"
   play sound "drum.wav"
+  set snd to "bell.wav"
+  play sound snd
   play sound "wind.wav" on repeat as wind
   stop wind
 

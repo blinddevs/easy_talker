@@ -108,6 +108,9 @@ const int EX_JOIN = 3;
 const int EX_LIST = 4;
 const int EX_RANDOM = 5;
 const int EX_MATH = 6;
+const int EX_ITEM = 7;
+const int EX_COUNT = 8;
+const int EX_RANDITEM = 9;
 
 class et_expr {
 	int kind = EX_NUM;
@@ -179,6 +182,7 @@ class et_node {
 	bool flag = false;
 	et_expr@ expr;
 	et_expr@ expr2;
+	et_expr@ expr3;
 	et_cond@ cond;
 	array<et_expr@> exprs;
 	array<string> names;      // call argument names, matched to exprs
@@ -315,6 +319,46 @@ et_expr@ et_parse_term(array<et_token@>@ toks, uint lo, uint hi, int line_no) {
 	}
 	array<string> w;
 	tok_words(toks, w);
+	if (hi - lo >= 3 and w[lo] == "a" and w[lo + 1] == "random" and w[lo + 2] == "one") {
+		if (hi - lo < 5 or w[lo + 3] != "of") {
+			perr(line_no, "a random one looks like: a random one of pets.");
+			return null;
+		}
+		et_expr e;
+		e.kind = EX_RANDITEM;
+		@e.left = parse_expr_range(toks, lo + 4, hi, line_no);
+		if (@e.left == null) return null;
+		return @e;
+	}
+	if (w[lo] == "item") {
+		int of_i = hi - lo >= 2 ? find_word(w, "of", lo + 1) : -1;
+		if (of_i < 0 or uint(of_i) >= hi - 1 or uint(of_i) == lo + 1) {
+			perr(line_no, "item looks like: item 2 of pattern.");
+			return null;
+		}
+		et_expr e;
+		e.kind = EX_ITEM;
+		@e.left = parse_expr_range(toks, lo + 1, uint(of_i), line_no);
+		@e.right = parse_expr_range(toks, uint(of_i) + 1, hi, line_no);
+		if (@e.left == null or @e.right == null) return null;
+		return @e;
+	}
+	{
+		uint coff = 0;
+		if (hi - lo >= 3 and w[lo] == "the" and w[lo + 1] == "count" and w[lo + 2] == "of") coff = 3;
+		else if (hi - lo >= 2 and w[lo] == "count" and w[lo + 1] == "of") coff = 2;
+		if (coff > 0) {
+			if (hi - lo <= coff) {
+				perr(line_no, "the count of needs a list, like: the count of pets.");
+				return null;
+			}
+			et_expr e;
+			e.kind = EX_COUNT;
+			@e.left = parse_expr_range(toks, lo + coff, hi, line_no);
+			if (@e.left == null) return null;
+			return @e;
+		}
+	}
 	if (hi - lo >= 2 and w[lo] == "a" and w[lo + 1] == "random")
 		return parse_random_expr(toks, lo, hi, line_no);
 	et_expr e;
@@ -1064,14 +1108,13 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	if (first == "play") {
-		if (toks.length() < 3 or w[1] != "sound" or !toks[2].quoted) {
+		if (toks.length() < 3 or w[1] != "sound") {
 			perr(line_no, "play looks like: play sound \"step.wav\".");
 			return idx + 1;
 		}
 		et_node n;
 		n.kind = NK_PLAY;
 		n.line = line_no;
-		n.text = toks[2].text;
 		uint hi = w.length();
 		if (hi >= 3 and w[hi - 3] == "on" and w[hi - 2] == "the" and w[hi - 1] == "left") {
 			n.pan = -1;
@@ -1107,18 +1150,34 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 				}
 			}
 		}
-		if (hi > 3 and w[3] == "on" and w[hi - 2] == "repeat" and w[hi - 1] == "as") {
-			perr(line_no, "on repeat as needs a name after as.");
-			return idx + 1;
+		int rep = -1;
+		for (uint j = 3; j + 1 < hi; j++) {
+			if (w[j] == "on" and w[j + 1] == "repeat") { rep = int(j); break; }
 		}
-		if (hi >= 5 and w[3] == "on" and w[4] == "repeat") {
+		if (rep >= 0) {
 			n.flag = true;
-			if (hi > 5 and w[5] == "as") {
-				for (uint j = 6; j < hi; j++) {
-					if (j > 6) n.name += " ";
+			uint r = uint(rep);
+			if (r + 2 < hi and w[r + 2] == "as") {
+				if (r + 3 >= hi) {
+					perr(line_no, "on repeat as needs a name after as.");
+					return idx + 1;
+				}
+				for (uint j = r + 3; j < hi; j++) {
+					if (j > r + 3) n.name += " ";
 					n.name += w[j];
 				}
 			}
+			hi = r;
+		}
+		if (hi <= 2) {
+			perr(line_no, "play needs a sound, like: play sound \"step.wav\".");
+			return idx + 1;
+		}
+		if (toks[2].quoted and hi == 3) {
+			n.text = toks[2].text;
+		} else {
+			@n.expr3 = parse_expr_range(toks, 2, hi, line_no);
+			if (@n.expr3 == null) return idx + 1;
 		}
 		body_out.insert_last(@n);
 		return idx + 1;
@@ -1236,10 +1295,6 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	if (first == "pick") {
-		if (w.length() < 2 or w[1] != "a") {
-			perr(line_no, "pick looks like: pick a random number from 1 to 6 and keep it as dice.");
-			return idx + 1;
-		}
 		array<string> keepph = {"and", "keep"};
 		int keep_i = find_phrase(w, keepph, 1);
 		if (keep_i < 0) {
@@ -1249,8 +1304,24 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		et_node n;
 		n.kind = NK_SET;
 		n.line = line_no;
-		@n.expr = parse_random_expr(toks, 1, uint(keep_i), line_no);
-		if (@n.expr == null) return idx + 1;
+		if (w.length() >= 3 and w[1] == "one" and w[2] == "of") {
+			if (keep_i <= 3) {
+				perr(line_no, "pick one of needs a list, like: pick one of pets and keep it as pet.");
+				return idx + 1;
+			}
+			et_expr e;
+			e.kind = EX_RANDITEM;
+			@e.left = parse_expr_range(toks, 3, uint(keep_i), line_no);
+			if (@e.left == null) return idx + 1;
+			@n.expr = @e;
+		} else {
+			if (w.length() < 2 or w[1] != "a") {
+				perr(line_no, "pick looks like: pick a random number from 1 to 6 and keep it as dice.");
+				return idx + 1;
+			}
+			@n.expr = parse_random_expr(toks, 1, uint(keep_i), line_no);
+			if (@n.expr == null) return idx + 1;
+		}
 		n.name = parse_keep_name(w, uint(keep_i), line_no);
 		if (n.name == "") return idx + 1;
 		body_out.insert_last(@n);
@@ -1692,6 +1763,47 @@ et_value@ eval(et_expr@ e, int line_no) {
 		if (b < a) { int t = a; a = b; b = t; }
 		return make_num(random(a, b));
 	}
+	case EX_RANDITEM: {
+		et_value@ lv = eval(e.left, line_no);
+		if (g_flow == FLOW_ERROR) return make_num(0);
+		if (lv.kind != V_LIST) {
+			fail(line_no, "pick one of needs a list, like: set pets to a list of \"cat\", \"dog\".");
+			return make_num(0);
+		}
+		if (lv.items.length() == 0) {
+			fail(line_no, "I can't pick from an empty list.");
+			return make_num(0);
+		}
+		return @lv.items[random(0, int(lv.items.length()) - 1)];
+	}
+	case EX_ITEM: {
+		et_value@ iv = eval(e.left, line_no);
+		et_value@ lv = eval(e.right, line_no);
+		if (g_flow == FLOW_ERROR) return make_num(0);
+		if (lv.kind != V_LIST) {
+			fail(line_no, "item needs a list after of, like: item 2 of pattern.");
+			return make_num(0);
+		}
+		if (!is_numeric_value(iv)) {
+			fail(line_no, "item needs a number, like: item 2 of pattern.");
+			return make_num(0);
+		}
+		int i = int(to_number(iv));
+		if (i < 1 or uint(i) > lv.items.length()) {
+			fail(line_no, "There is no item " + i + " in the list; it has " + int(lv.items.length()) + ".");
+			return make_num(0);
+		}
+		return @lv.items[uint(i) - 1];
+	}
+	case EX_COUNT: {
+		et_value@ lv = eval(e.left, line_no);
+		if (g_flow == FLOW_ERROR) return make_num(0);
+		if (lv.kind != V_LIST) {
+			fail(line_no, "the count of needs a list, like: the count of pets.");
+			return make_num(0);
+		}
+		return make_num(int(lv.items.length()));
+	}
 	case EX_MATH: {
 		et_value@ av = eval(e.left, line_no);
 		et_value@ bv = eval(e.right, line_no);
@@ -1982,14 +2094,20 @@ void et_run_one(et_node@ n) {
 		g_sound_folder = join_path(g_base_dir, n.text);
 		return;
 	case NK_PLAY: {
-		string path = resolve_sound(n.text);
+		string fname = n.text;
+		if (@n.expr3 != null) {
+			et_value@ fv = eval(n.expr3, ln);
+			if (g_flow == FLOW_ERROR) return;
+			fname = to_text(fv);
+		}
+		string path = resolve_sound(fname);
 		if (path == "") {
-			fail(ln, "I can't find " + n.text + ". Check the folder and the name.");
+			fail(ln, "I can't find " + fname + ". Check the folder and the name.");
 			return;
 		}
 		sound s;
 		if (!s.load(path)) {
-			fail(ln, "I could not play " + n.text + ". The file may be broken or a kind I cannot read.");
+			fail(ln, "I could not play " + fname + ". The file may be broken or a kind I cannot read.");
 			return;
 		}
 		if (n.pan != 0)
@@ -2378,7 +2496,12 @@ void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
 			out_lines.insert_last(pad + "  end of the loop");
 			break;
 		case NK_PLAY:
-			out_lines.insert_last(pad + "Line " + n.line + ": play the sound " + n.text);
+			if (@n.expr3 != null and n.expr3.kind == EX_NAME)
+				out_lines.insert_last(pad + "Line " + n.line + ": play the sound whose name is in " + n.expr3.text);
+			else if (@n.expr3 != null)
+				out_lines.insert_last(pad + "Line " + n.line + ": play a sound");
+			else
+				out_lines.insert_last(pad + "Line " + n.line + ": play the sound " + n.text);
 			break;
 		case NK_JOIN:
 			out_lines.insert_last(pad + "Line " + n.line + ": join a server");

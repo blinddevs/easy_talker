@@ -1,0 +1,47 @@
+note Memory keys: the game plays a growing pattern of four sounds.
+note Each sound belongs to a key: a, s, d or f. Listen, then press
+note the same keys in the same order. One mistake ends the game.
+
+use folder "sounds"
+set keys to a list of "a", "s", "d", "f"
+set sounds to a list of "bell.wav", "coin.wav", "drum.wav", "rattle.wav"
+
+say "Memory keys! Listen to the sounds, then press the keys in the same order. A is bell, S is coin, D is drum, F is rattle."
+wait 2 seconds
+
+pick a random number from 1 to 4 and keep it as pos
+set pattern to a list of pos
+
+keep going
+  set how many to the count of pattern
+  say "Round " and how many and ". Listen."
+  wait 1 second
+  for each p in pattern
+    set snd to item p of sounds
+    play sound snd
+    wait 1 second
+  done
+  say "Your turn."
+  set wrong to 0
+  for each p in pattern
+    wait for a key and keep it as pressed
+    set expected to item p of keys
+    if pressed is not expected
+      set wrong to 1
+      stop
+    done
+    set snd to item p of sounds
+    play sound snd
+  done
+  if wrong is 1
+    stop
+  done
+  say "Good! One more."
+  wait 1 second
+  pick a random number from 1 to 4 and keep it as pos
+  add pos to pattern
+done
+
+play sound "lose.wav"
+set how many to the count of pattern
+say "Wrong key! You survived " and how many and " sounds."

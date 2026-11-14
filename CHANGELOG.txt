@@ -1,3 +1,17 @@
+## v0.12 - 2026-11-14
+
+- Lists grew up: "item 2 of pattern" reads one item (counting from 1),
+  "pick one of pets" chooses a random item, and "the count of pets"
+  tells how many a list holds. Out-of-range items are spoken mistakes.
+- "play sound" now also takes a name holding a file, like
+  "play sound snd", so games can choose sounds while they run.
+- New example game: examples/memory_keys.talk - the game plays a growing
+  pattern of four sounds (keys a, s, d, f); repeat it from memory.
+- Parse-time slip-ups with the new words (item of, the count of,
+  pick one of) are caught by --check on both readers, with real line
+  numbers on the Python one (they used to say Line 0).
+- New error tests: item_bad, pick_one_bad, count_bad.
+
 ## v0.11 - 2026-11-14
 
 - Friendlier safety rails for keys: a mistyped key name, like "spcae", now

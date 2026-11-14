@@ -238,6 +238,8 @@ class Parser:
                 if node is not None:
                     body.append(node)
             except TalkError as e:
+                if e.line_no == 0:
+                    e = TalkError(line_no, e.message)
                 self.errors.append(str(e))
 
     def parse_block(self, lines, lo, hi, start, source):
@@ -275,6 +277,8 @@ class Parser:
                 if node is not None:
                     body.append(node)
             except TalkError as e:
+                if e.line_no == 0:
+                    e = TalkError(line_no, e.message)
                 self.errors.append(str(e))
         raise TalkError(hi, "A group starting here never ends. "
                             "Every group needs the word done on its own line.")
@@ -599,7 +603,7 @@ class Parser:
 
         if first == "play":
             wi, _ = words(toks)
-            if wi[1:2] != ["sound"] or len(toks) < 3 or not quoted[2]:
+            if wi[1:2] != ["sound"] or len(toks) < 3:
                 raise TalkError(line_no, 'play looks like: '
                                          'play sound "step.wav".')
             name = None
@@ -634,12 +638,27 @@ class Parser:
                         pitch = self.parse_joined(toks[j + 1:hi])
                         hi = j - 1
                         break
-            if rw[3:hi] == ["on", "repeat"]:
+            rep_i = -1
+            for j in range(3, hi - 1):
+                if rw[j:j + 2] == ["on", "repeat"]:
+                    rep_i = j
+                    break
+            if rep_i != -1:
                 repeat = True
-            elif hi > 5 and rw[3:5] == ["on", "repeat"] and rw[5] == "as":
-                repeat = True
-                name = " ".join(rw[6:hi])
-            return Cmd("play", line_no, file=toks[2][0], repeat=repeat,
+                if rw[rep_i + 2:rep_i + 3] == ["as"]:
+                    if rep_i + 3 >= hi:
+                        raise TalkError(line_no, "on repeat as needs a "
+                                                 "name after as.")
+                    name = " ".join(rw[rep_i + 3:hi])
+                hi = rep_i
+            if hi <= 2:
+                raise TalkError(line_no, 'play needs a sound, like: '
+                                         'play sound "step.wav".')
+            if quoted[2] and hi == 3:
+                fexpr = ("text", toks[2][0])
+            else:
+                fexpr = self.parse_expr(toks[2:hi])
+            return Cmd("play", line_no, file_expr=fexpr, repeat=repeat,
                        name=name, pan=pan, volume=volume,
                        pitch=pitch), idx + 1
 
@@ -720,15 +739,27 @@ class Parser:
 
         if first == "pick":
             wi, _ = words(toks)
+            tail = [w.lower() for w, _ in toks[1:]]
+            keep_i = find_phrase(tail, [["and", "keep"]])
+            if wi[1:3] == ["one", "of"]:
+                if keep_i == -1:
+                    raise TalkError(line_no, "pick needs: and keep it as "
+                                             "a name.")
+                if keep_i <= 2:
+                    raise TalkError(line_no, "pick one of needs a list, "
+                                             "like: pick one of pets and "
+                                             "keep it as pet.")
+                expr = ("randitem", self.parse_expr(toks[3:keep_i + 1]))
+                name = self.parse_keep(tail[keep_i:], line_no, "pick")
+                return Cmd("set", line_no, name=name, expr=expr), idx + 1
             if wi[1:2] != ["a"] or wi[2:3] != ["random"]:
                 raise TalkError(line_no, "pick looks like: pick a random "
                                          "number from 1 to 6 and keep it "
                                          "as dice.")
             expr = self.parse_random(toks[1:], line_no)
-            tail = [w.lower() for w, _ in toks[1:]]
-            keep_i = find_phrase(tail, [["and", "keep"]])
             if keep_i == -1:
-                raise TalkError(line_no, "pick needs: and keep it as a name.")
+                raise TalkError(line_no, "pick needs: and keep it as "
+                                         "a name.")
             name = self.parse_keep(tail[keep_i:], line_no, "pick")
             return Cmd("set", line_no, name=name, expr=expr), idx + 1
 
@@ -918,8 +949,32 @@ class Parser:
                 pass
             return ("name", low)
         wi = [t.lower() if not q else t for t, q in toks]
+        if wi[:3] == ["a", "random", "one"]:
+            if wi[3:4] != ["of"] or len(toks) < 5:
+                raise TalkError(0, "a random one looks like: "
+                                   "a random one of pets.")
+            return ("randitem", self.parse_expr(toks[4:]))
         if wi[:2] == ["a", "random"]:
             return self.parse_random(toks, 0)
+        if wi[:1] == ["item"]:
+            try:
+                of_i = wi.index("of", 1)
+            except ValueError:
+                of_i = -1
+            if of_i in (-1, 1) or of_i >= len(toks) - 1:
+                raise TalkError(0, "item looks like: item 2 of pattern.")
+            return ("item", self.parse_expr(toks[1:of_i]),
+                    self.parse_expr(toks[of_i + 1:]))
+        if wi[:3] == ["the", "count", "of"]:
+            if len(toks) <= 3:
+                raise TalkError(0, "the count of needs a list, like: "
+                                   "the count of pets.")
+            return ("count", self.parse_expr(toks[3:]))
+        if wi[:2] == ["count", "of"]:
+            if len(toks) <= 2:
+                raise TalkError(0, "the count of needs a list, like: "
+                                   "the count of pets.")
+            return ("count", self.parse_expr(toks[2:]))
         return ("name", " ".join(wi))
 
     def parse_condition(self, toks, line_no):
@@ -1450,6 +1505,34 @@ class Runner:
             if hi < lo:
                 lo, hi = hi, lo
             return random.randint(lo, hi)
+        if kind == "randitem":
+            v = self.eval(expr[1], line_no)
+            if not isinstance(v, list):
+                raise TalkError(line_no, "pick one of needs a list, like: "
+                                "set pets to a list of \"cat\", \"dog\".")
+            if not v:
+                raise TalkError(line_no, "I can't pick from an empty list.")
+            return random.choice(v)
+        if kind == "item":
+            iv = to_number(self.eval(expr[1], line_no))
+            v = self.eval(expr[2], line_no)
+            if not isinstance(v, list):
+                raise TalkError(line_no, "item needs a list after of, "
+                                "like: item 2 of pattern.")
+            if iv is None:
+                raise TalkError(line_no, "item needs a number, like: "
+                                "item 2 of pattern.")
+            i = int(iv)
+            if i < 1 or i > len(v):
+                raise TalkError(line_no, "There is no item %d in the list; "
+                                "it has %d." % (i, len(v)))
+            return v[i - 1]
+        if kind == "count":
+            v = self.eval(expr[1], line_no)
+            if not isinstance(v, list):
+                raise TalkError(line_no, "the count of needs a list, like: "
+                                "the count of pets.")
+            return len(v)
         if kind == "math":
             a = to_number(self.eval(expr[1], line_no))
             b = to_number(self.eval(expr[3], line_no))
@@ -1652,7 +1735,8 @@ class Runner:
         elif k == "play":
             # pan and volume need the NVGT runner; the prototype plays
             # the sound as it is, through the computer's own player
-            self.sound.play(node.file, repeat=node.repeat, name=node.name,
+            fname = to_text(self.eval(node.file_expr, ln))
+            self.sound.play(fname, repeat=node.repeat, name=node.name,
                             line_no=ln)
         elif k == "stopallsound":
             self.sound.stop_all()
@@ -1870,7 +1954,14 @@ def describe(body, out, indent=0):
             describe(node.body, out, indent + 1)
             out.append("%s  end of the loop" % pad)
         elif k == "play":
-            out.append("%sLine %d: play the sound %s" % (pad, ln, node.file))
+            fe = node.file_expr
+            if fe[0] == "text":
+                what = "the sound %s" % fe[1]
+            elif fe[0] == "name":
+                what = "the sound whose name is in %s" % fe[1]
+            else:
+                what = "a sound"
+            out.append("%sLine %d: play %s" % (pad, ln, what))
         elif k == "stop":
             out.append("%sLine %d: stop the loop" % (pad, ln))
         elif k == "skip":
