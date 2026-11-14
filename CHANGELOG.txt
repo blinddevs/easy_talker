@@ -1,3 +1,12 @@
+## v0.11 - 2026-11-14
+
+- Friendlier safety rails for keys: a mistyped key name, like "spcae", now
+  gives a clear message when you check the program (both readers), listing
+  the key names that exist. Before, the program just never reacted.
+- "return" is now a working alias for "enter" in wait-for-the-key and
+  when-the-key groups on the Python reader too (the NVGT one already knew).
+- New error tests: tests/errors/wait_key_typo.talk, when_key_typo.talk.
+
 EASY TALKER CHANGELOG
 
 Version 0.10, November 14, 2026

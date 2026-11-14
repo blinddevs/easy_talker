@@ -671,6 +671,7 @@ class Parser:
                     raise TalkError(line_no, "wait for the key needs a key "
                                              "name, like: wait for the key "
                                              "space.")
+                key = check_key_name(key, line_no)
                 return Cmd("waitkey", line_no, key=key), idx + 1
             unit = wi[-1:] or []
             if unit and unit[0] in ("second", "seconds"):
@@ -705,6 +706,7 @@ class Parser:
                 if not key:
                     raise TalkError(line_no, "when the key ... is pressed "
                                              "needs a key name, like space.")
+                key = check_key_name(key, line_no)
             else:
                 key = ""
             body, i = self.parse_block(lines, lo, hi, idx + 1, source)
@@ -1119,6 +1121,22 @@ class SoundBox:
     def stop_all(self):
         for name in list(self.looping):
             self.stop(name)
+
+
+KEY_WORDS = ("space", "enter", "escape", "tab",
+             "up", "down", "left", "right")
+
+
+def check_key_name(key, line_no):
+    """Catch a mistyped key name at parse time, not at play time.
+    Returns the name to use ('return' becomes 'enter')."""
+    if key == "return":
+        return "enter"
+    if key in KEY_WORDS or (len(key) == 1 and key.isalnum()):
+        return key
+    raise TalkError(line_no, "I don't know a key called '%s'. Key names "
+                    "are letters, numbers, space, enter, escape, tab, up, "
+                    "down, left, right." % key)
 
 
 class Keys:

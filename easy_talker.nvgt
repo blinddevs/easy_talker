@@ -1159,6 +1159,10 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 				perr(line_no, "wait for the key needs a key name, like: wait for the key space.");
 				return idx + 1;
 			}
+			if (et_key_code(n.text) < 0) {
+				perr(line_no, "I don't know a key called '" + n.text + "'. Key names are letters, numbers, space, enter, escape, tab, up, down, left, right.");
+				return idx + 1;
+			}
 			body_out.insert_last(@n);
 			return idx + 1;
 		}
@@ -1215,6 +1219,10 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 			}
 			if (h.key == "") {
 				perr(line_no, "when the key ... is pressed needs a key name, like space.");
+				return idx + 1;
+			}
+			if (et_key_code(h.key) < 0) {
+				perr(line_no, "I don't know a key called '" + h.key + "'. Key names are letters, numbers, space, enter, escape, tab, up, down, left, right.");
 				return idx + 1;
 			}
 		}

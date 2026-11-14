@@ -161,6 +161,11 @@ KEYS AND TIME
   wait 2 seconds
   wait for the key space
 
+Key names are letters, numbers, space, enter, escape, tab, up,
+down, left and right. 'return' also works, as another name for
+enter. If you type a key name wrong, like spcae, the reader stops
+you when you check the program, not while you play.
+
   when the key space is pressed
     play sound "jump.wav"
   done
