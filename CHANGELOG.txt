@@ -1,3 +1,10 @@
+## v0.15 - 2026-11-14
+
+- Tutorial grew two parts: PART 16 teaches lists (a list of, add to,
+  for each, item of, pick one of, the count of) and PART 17 walks
+  through the whole memory keys game, piece by piece. Every snippet
+  in part 16 is checked on both readers.
+
 ## v0.14 - 2026-11-14
 
 - New guide: docs/voices.txt - how your games talk on Windows (screen

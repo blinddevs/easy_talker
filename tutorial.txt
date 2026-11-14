@@ -238,6 +238,72 @@ guess at what you meant. And:
 reads your whole program back in plain words, block by block.
 
 
+PART 16. LISTS
+
+A list holds many things under one name:
+
+  set pets to a list of "cat", "dog", "bird"
+  add "fish" to pets
+Walk through a list with for each:
+
+  for each pet in pets
+    say pet
+  done
+One item by its place, counting from 1:
+
+  set first to item 1 of pets
+  say first
+A random item, and how many a list holds:
+
+  pick one of pets and keep it as pet
+  set how many to the count of pets
+Asking for an item that is not there, like item 9 of a list of
+3, is a spoken mistake with the line number.
+
+
+PART 17. A WHOLE GAME: MEMORY KEYS
+
+Open examples/memory_keys.talk. It is the game Simon, with
+sounds. Four keys, a, s, d and f, each with its own sound. The
+game plays a growing pattern; you press it back.
+
+Two lists sit side by side, so place 1 in one matches place 1
+in the other:
+
+  set keys to a list of "a", "s", "d", "f"
+  set sounds to a list of "bell.wav", "coin.wav", "drum.wav", "rattle.wav"
+The pattern starts as one random place, 1 to 4:
+
+  pick a random number from 1 to 4 and keep it as pos
+  set pattern to a list of pos
+Each round, the game plays the pattern. item p of sounds turns
+a place into a sound file:
+
+  for each p in pattern
+    set snd to item p of sounds
+    play sound snd
+    wait 1 second
+  done
+Then it checks your keys against the pattern, place by place:
+
+  for each p in pattern
+    wait for a key and keep it as pressed
+    set expected to item p of keys
+    if pressed is not expected
+      set wrong to 1
+      stop
+    done
+  done
+Survive the round and one more sound joins the pattern:
+
+  pick a random number from 1 to 4 and keep it as pos
+  add pos to pattern
+Every piece here is one you already know: lists, item of, pick,
+wait for a key, if, stop. A whole game is only small pieces
+lined up. Now open the file, read it through, and change the
+four sounds to make it yours.
+
+
 WHERE NEXT
 
 Play the games in the examples folder, then change one thing in
