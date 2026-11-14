@@ -306,6 +306,7 @@ four sounds to make it yours.
 
 WHERE NEXT
 
-Play the games in the examples folder, then change one thing in
-one of them and run it again. Then write the game you wished
+Play the games in the examples folder - echo_shot.talk and
+memory_keys.talk show off sounds and keys - then change one thing
+in one of them and run it again. Then write the game you wished
 existed. The full word list is language.txt. Have fun!

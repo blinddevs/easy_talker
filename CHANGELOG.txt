@@ -1,3 +1,9 @@
+## v0.18 - 2026-11-14
+
+- Small tidy-ups: the tutorial points at echo_shot.talk and
+  memory_keys.talk in Where next, and the README build date matches
+  the current build.
+
 ## v0.17 - 2026-11-14
 
 - Runtime-error audit: the same mistakes were played on both readers
