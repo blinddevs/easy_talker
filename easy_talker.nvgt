@@ -2583,6 +2583,52 @@ void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
 
 // ---------- main ----------
 
+// Every word that can start a line, with one example each, for --words.
+// Same list and same words as WORDS_HELP in easy_talker.py.
+string[] WORDS_HELP = {
+	"say: say \"Hello\"",
+	"set: set score to 0",
+	"add: add 5 to score",
+	"take: take 1 from lives",
+	"ask: ask \"Your name?\" and keep the answer as name",
+	"ask yes or no: ask yes or no \"Play again?\" and keep the answer as again",
+	"ask for a password: ask for a password \"Choose one\" and keep the answer as pass",
+	"ask for a number: ask for a number \"How many?\" and keep the answer as count",
+	"choose: choose from a menu \"Main menu\" with \"Play\", \"Quit\" and keep the choice as pick",
+	"if: if score is more than 10",
+	"otherwise: otherwise",
+	"repeat: repeat 3 times",
+	"for: for each pet in pets",
+	"keep: keep going",
+	"stop: stop",
+	"skip: skip",
+	"to: to greet",
+	"give: give back 42",
+	"include: include \"helpers.talk\"",
+	"use: use folder \"sounds\"",
+	"play: play sound \"bell.wav\"",
+	"make: make wind quieter",
+	"put: put \"hello\" into greeting",
+	"wait: wait 2 seconds",
+	"when: when the key a is pressed",
+	"pick: pick a random number from 1 to 6",
+	"save: save score to \"score.txt\"",
+	"load: load score from \"score.txt\"",
+	"note: note anything you like, the game skips this line",
+	"done: done"
+};
+
+void say_words() {
+	show_window("easy talker words");
+	speak("Here is everything you can type, with one example each.", true);
+	for (uint i = 0; i < WORDS_HELP.length(); i++) {
+		println(WORDS_HELP[i]);
+		speak(WORDS_HELP[i], false);
+	}
+	speak("Every line starts with one of these. Groups end with done.", false);
+	wait(500);
+}
+
 void main() {
 	bool check = false;
 	bool read_aloud = false;
@@ -2592,12 +2638,14 @@ void main() {
 		if (a.ends_with(".nvgt")) continue; // the script path itself when run from source
 		if (a == "--check") check = true;
 		else if (a == "--read") read_aloud = true;
+		else if (a == "--words") { say_words(); exit(); }
 		else if (a == "--log" and i + 1 < ARGS.length()) { g_log_file = ARGS[i + 1]; i++; }
 		else if (path == "") path = a;
 	}
 	if (path == "") {
-		path = input_box("easy talker", "Type the name of the .talk file to run. If you are new, type examples/first_game.talk and press Enter.").trim_whitespace();
+		path = input_box("easy talker", "Type the name of the .talk file to run. If you are new, type examples/first_game.talk and press Enter. To hear every word you can use, type words.").trim_whitespace();
 		if (path == "") exit();
+		if (path.lower() == "words") { say_words(); exit(); }
 	}
 	if (!file_exists(path)) {
 		string twin = path + ".txt";

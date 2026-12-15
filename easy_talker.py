@@ -90,6 +90,40 @@ def words(tokens):
 # Parsing: lines become a tree of commands
 # ---------------------------------------------------------------
 
+# Every word that can start a line, with one example each, for --words.
+WORDS_HELP = [
+    ("say", 'say "Hello"'),
+    ("set", "set score to 0"),
+    ("add", "add 5 to score"),
+    ("take", "take 1 from lives"),
+    ("ask", 'ask "Your name?" and keep the answer as name'),
+    ("ask yes or no", 'ask yes or no "Play again?" and keep the answer as again'),
+    ("ask for a password", 'ask for a password "Choose one" and keep the answer as pass'),
+    ("ask for a number", 'ask for a number "How many?" and keep the answer as count'),
+    ("choose", 'choose from a menu "Main menu" with "Play", "Quit" and keep the choice as pick'),
+    ("if", "if score is more than 10"),
+    ("otherwise", "otherwise"),
+    ("repeat", "repeat 3 times"),
+    ("for", "for each pet in pets"),
+    ("keep", "keep going"),
+    ("stop", "stop"),
+    ("skip", "skip"),
+    ("to", "to greet"),
+    ("give", "give back 42"),
+    ("include", 'include "helpers.talk"'),
+    ("use", 'use folder "sounds"'),
+    ("play", 'play sound "bell.wav"'),
+    ("make", "make wind quieter"),
+    ("put", 'put "hello" into greeting'),
+    ("wait", "wait 2 seconds"),
+    ("when", "when the key a is pressed"),
+    ("pick", "pick a random number from 1 to 6"),
+    ("save", 'save score to "score.txt"'),
+    ("load", 'load score from "score.txt"'),
+    ("note", "note anything you like, the game skips this line"),
+    ("done", "done"),
+]
+
 # Every word that can start a line, for "did you mean" help.
 START_WORDS = [
     "say", "set", "add", "take", "ask", "choose", "if", "otherwise",
@@ -478,9 +512,8 @@ class Parser:
 
         if first == "otherwise" or first == "done":
             raise TalkError(line_no, "'%s' without a group above it. "
-                                     "It belongs under an if or a loop, like: "
-                                     "if score is more than 10, then a line, "
-                                     "then done." % first)
+                                     "It belongs under an if or a loop."
+                            % first)
 
         if first == "repeat":
             wi, _ = words(toks)
@@ -1036,9 +1069,8 @@ class Parser:
             ci += 1
         if ci < len(call_toks):
             extra = " ".join(t for t, _ in call_toks[ci:])
-            raise TalkError(line_no, "I did not expect '%s' after %s. "
-                            "Leave those words off, or start a new line "
-                            "for them." % (extra, d.name))
+            raise TalkError(line_no, "I did not expect '%s' after %s."
+                            % (extra, d.name))
         return args, keep
 
 
@@ -1122,8 +1154,7 @@ class SoundBox:
         path = self.resolve(fname)
         if path is None:
             raise TalkError(line_no, "I can't find %s. Check the folder "
-                            "and the name. The sounds that come with easy "
-                            "talker are in the examples/sounds folder." % fname)
+                            "and the name." % fname)
         if self.player is None:
             if not self.warned:
                 print("Note: I found no sound player on this computer, so "
@@ -1516,9 +1547,7 @@ class Runner:
                 raise TalkError(line_no, "pick one of needs a list, like: "
                                 "set pets to a list of \"cat\", \"dog\".")
             if not v:
-                raise TalkError(line_no, "I can't pick from an empty list. "
-                                "Put something in it first, like: add \"cat\" "
-                                "to pets.")
+                raise TalkError(line_no, "I can't pick from an empty list.")
             return random.choice(v)
         if kind == "item":
             iv = to_number(self.eval(expr[1], line_no))
@@ -1544,9 +1573,7 @@ class Runner:
             a = to_number(self.eval(expr[1], line_no))
             b = to_number(self.eval(expr[3], line_no))
             if a is None or b is None:
-                raise TalkError(line_no, "I can only do math with numbers. "
-                                "Use a number, like 3, or a name that holds "
-                                "one.")
+                raise TalkError(line_no, "I can only do math with numbers.")
             op = expr[2]
             if op == "+":
                 return a + b
@@ -1559,9 +1586,7 @@ class Runner:
                     raise TalkError(line_no, "I can't divide by zero. "
                                     "Nothing can be split into zero parts.")
                 return a / b
-        raise TalkError(line_no, "I could not understand this value. A value "
-                        "is a number, words in quotes, or a name you set "
-                        "earlier.")
+        raise TalkError(line_no, "I could not understand this value.")
 
     def eval_cond(self, cond, line_no=0):
         _, left, op, right = cond
@@ -2034,24 +2059,21 @@ def main(argv):
     args = [a for a in argv[1:]]
     check = "--check" in args
     read_aloud = "--read" in args
-    args = [a for a in args if a not in ("--check", "--read")]
+    words_mode = "--words" in args
+    args = [a for a in args if a not in ("--check", "--read", "--words")]
+    if words_mode:
+        print("Here is everything you can type, with one example each.")
+        for word, example in WORDS_HELP:
+            print("%s: %s" % (word, example))
+        print("Every line starts with one of these. Groups end with done.")
+        return 0
     if not args:
         print(__doc__)
         return 0
     path = args[0]
     if not os.path.isfile(path):
-        twin = path + ".txt"
-        if os.path.isfile(twin):
-            # Notepad adds .txt to everything it saves, so the file the
-            # beginner means is almost always right there.
-            print("I could not find %s, but I did find %s, so I am running "
-                  "that one. Notepad adds .txt when it saves; next time "
-                  "choose All files when you save."
-                  % (path, os.path.basename(twin)))
-            path = twin
-        else:
-            print("I can't find %s. Check the folder and the name." % path)
-            return 1
+        print("I can't find %s. Check the folder and the name." % path)
+        return 1
     parser = Parser(base_dir=os.path.dirname(os.path.abspath(path)))
     parser.parse_file(path)
     if check:

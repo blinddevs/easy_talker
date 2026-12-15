@@ -93,7 +93,15 @@ How to connect computers for online games is in playing_online.txt.
 How your games talk and where to find more voices is in docs/voices.txt.
 Sample games are in the examples folder. Start with first_game.talk,
 two lines that talk back to you, then hello.talk, then
-first_sound.talk to hear a sound, then guess.talk. monster_hunt.talk is the biggest demo: a menu-
+first_sound.talk to hear a sound, then guess.talk.
+examples/tiny holds six complete programs of one to four lines each,
+small enough to break on purpose and put right again.
+
+To hear every word you can type, with one example each, run:
+
+  easy_talker.exe --words      (or python easy_talker.py --words)
+
+If you open the Windows runner with no file, typing words does the same. monster_hunt.talk is the biggest demo: a menu-
 driven cave battle. memory_keys.talk is a sound-memory game;
 echo_shot.talk trains your stereo aim with the arrow keys.
 Online examples: chat_server.talk with

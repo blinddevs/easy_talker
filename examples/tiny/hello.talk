@@ -1,0 +1,3 @@
+note One line. Run it with: python easy_talker.py examples/tiny/hello.talk
+
+say "Hello"

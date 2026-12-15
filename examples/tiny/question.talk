@@ -1,0 +1,8 @@
+note A choice, and a different answer for each.
+
+ask yes or no "Do you like games?" and keep the answer as reply
+if reply is "yes"
+  say "Me too."
+otherwise
+  say "That is all right."
+done

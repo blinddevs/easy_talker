@@ -1,0 +1,4 @@
+note A menu. Up and down arrows, Enter chooses.
+
+choose from a menu "Main menu" with "Play", "Help", "Quit" and keep the choice as pick
+say "You picked " and pick
