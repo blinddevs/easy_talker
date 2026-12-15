@@ -1,0 +1,4 @@
+note A sound, from the sounds folder next to the examples.
+
+use folder "../sounds"
+play sound "bell.wav"

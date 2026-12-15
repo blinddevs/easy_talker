@@ -91,6 +91,40 @@ def words(tokens):
 # Parsing: lines become a tree of commands
 # ---------------------------------------------------------------
 
+# Every word that can start a line, with one example each, for --words.
+WORDS_HELP = [
+    ("say", 'say "Hello"'),
+    ("set", "set score to 0"),
+    ("add", "add 5 to score"),
+    ("take", "take 1 from lives"),
+    ("ask", 'ask "Your name?" and keep the answer as name'),
+    ("ask yes or no", 'ask yes or no "Play again?" and keep the answer as again'),
+    ("ask for a password", 'ask for a password "Choose one" and keep the answer as pass'),
+    ("ask for a number", 'ask for a number "How many?" and keep the answer as count'),
+    ("choose", 'choose from a menu "Main menu" with "Play", "Quit" and keep the choice as pick'),
+    ("if", "if score is more than 10"),
+    ("otherwise", "otherwise"),
+    ("repeat", "repeat 3 times"),
+    ("for", "for each pet in pets"),
+    ("keep", "keep going"),
+    ("stop", "stop"),
+    ("skip", "skip"),
+    ("to", "to greet"),
+    ("give", "give back 42"),
+    ("include", 'include "helpers.talk"'),
+    ("use", 'use folder "sounds"'),
+    ("play", 'play sound "bell.wav"'),
+    ("make", "make wind quieter"),
+    ("put", 'put "hello" into greeting'),
+    ("wait", "wait 2 seconds"),
+    ("when", "when the key a is pressed"),
+    ("pick", "pick a random number from 1 to 6"),
+    ("save", 'save score to "score.txt"'),
+    ("load", 'load score from "score.txt"'),
+    ("note", "note anything you like, the game skips this line"),
+    ("done", "done"),
+]
+
 # Every word that can start a line, for "did you mean" help.
 START_WORDS = [
     "say", "set", "add", "take", "ask", "choose", "if", "otherwise",
@@ -2096,7 +2130,14 @@ def main(argv):
     args = [a for a in argv[1:]]
     check = "--check" in args
     read_aloud = "--read" in args
-    args = [a for a in args if a not in ("--check", "--read")]
+    words_mode = "--words" in args
+    args = [a for a in args if a not in ("--check", "--read", "--words")]
+    if words_mode:
+        print("Here is everything you can type, with one example each.")
+        for word, example in WORDS_HELP:
+            print("%s: %s" % (word, example))
+        print("Every line starts with one of these. Groups end with done.")
+        return 0
     if not args:
         print(__doc__)
         return 0

@@ -1,0 +1,5 @@
+note A loop: the same line, three times.
+
+repeat 3 times
+  say "One more"
+done

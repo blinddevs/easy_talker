@@ -1,0 +1,6 @@
+note Your first sound. Run it with: python easy_talker.py examples/first_sound.talk
+note The sounds are in the sounds folder next to this file.
+
+say "Here is a bell"
+play sound "sounds/bell.wav"
+say "That was a bell. Change bell to drum on line 5 to hear a drum."

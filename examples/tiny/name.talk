@@ -1,0 +1,4 @@
+note Two lines, and it answers you.
+
+ask "What is your name?" and keep the answer as name
+say "Hello, " and name
