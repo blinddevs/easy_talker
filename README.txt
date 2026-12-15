@@ -91,8 +91,9 @@ The full word list with examples is in language.txt.
 A step-by-step beginner course is in tutorial.txt.
 How to connect computers for online games is in playing_online.txt.
 How your games talk and where to find more voices is in docs/voices.txt.
-Sample games are in the examples folder. Start with hello.talk,
-then guess.talk. monster_hunt.talk is the biggest demo: a menu-
+Sample games are in the examples folder. Start with first_game.talk,
+two lines that talk back to you, then hello.talk, then
+first_sound.talk to hear a sound, then guess.talk. monster_hunt.talk is the biggest demo: a menu-
 driven cave battle. memory_keys.talk is a sound-memory game;
 echo_shot.talk trains your stereo aim with the arrow keys.
 Online examples: chat_server.talk with

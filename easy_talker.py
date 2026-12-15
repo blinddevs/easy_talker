@@ -478,8 +478,9 @@ class Parser:
 
         if first == "otherwise" or first == "done":
             raise TalkError(line_no, "'%s' without a group above it. "
-                                     "It belongs under an if or a loop."
-                            % first)
+                                     "It belongs under an if or a loop, like: "
+                                     "if score is more than 10, then a line, "
+                                     "then done." % first)
 
         if first == "repeat":
             wi, _ = words(toks)
@@ -1035,8 +1036,9 @@ class Parser:
             ci += 1
         if ci < len(call_toks):
             extra = " ".join(t for t, _ in call_toks[ci:])
-            raise TalkError(line_no, "I did not expect '%s' after %s."
-                            % (extra, d.name))
+            raise TalkError(line_no, "I did not expect '%s' after %s. "
+                            "Leave those words off, or start a new line "
+                            "for them." % (extra, d.name))
         return args, keep
 
 
@@ -1120,7 +1122,8 @@ class SoundBox:
         path = self.resolve(fname)
         if path is None:
             raise TalkError(line_no, "I can't find %s. Check the folder "
-                            "and the name." % fname)
+                            "and the name. The sounds that come with easy "
+                            "talker are in the examples/sounds folder." % fname)
         if self.player is None:
             if not self.warned:
                 print("Note: I found no sound player on this computer, so "
@@ -1513,7 +1516,9 @@ class Runner:
                 raise TalkError(line_no, "pick one of needs a list, like: "
                                 "set pets to a list of \"cat\", \"dog\".")
             if not v:
-                raise TalkError(line_no, "I can't pick from an empty list.")
+                raise TalkError(line_no, "I can't pick from an empty list. "
+                                "Put something in it first, like: add \"cat\" "
+                                "to pets.")
             return random.choice(v)
         if kind == "item":
             iv = to_number(self.eval(expr[1], line_no))
@@ -1539,7 +1544,9 @@ class Runner:
             a = to_number(self.eval(expr[1], line_no))
             b = to_number(self.eval(expr[3], line_no))
             if a is None or b is None:
-                raise TalkError(line_no, "I can only do math with numbers.")
+                raise TalkError(line_no, "I can only do math with numbers. "
+                                "Use a number, like 3, or a name that holds "
+                                "one.")
             op = expr[2]
             if op == "+":
                 return a + b
@@ -1552,7 +1559,9 @@ class Runner:
                     raise TalkError(line_no, "I can't divide by zero. "
                                     "Nothing can be split into zero parts.")
                 return a / b
-        raise TalkError(line_no, "I could not understand this value.")
+        raise TalkError(line_no, "I could not understand this value. A value "
+                        "is a number, words in quotes, or a name you set "
+                        "earlier.")
 
     def eval_cond(self, cond, line_no=0):
         _, left, op, right = cond
@@ -2031,8 +2040,18 @@ def main(argv):
         return 0
     path = args[0]
     if not os.path.isfile(path):
-        print("I can't find %s. Check the folder and the name." % path)
-        return 1
+        twin = path + ".txt"
+        if os.path.isfile(twin):
+            # Notepad adds .txt to everything it saves, so the file the
+            # beginner means is almost always right there.
+            print("I could not find %s, but I did find %s, so I am running "
+                  "that one. Notepad adds .txt when it saves; next time "
+                  "choose All files when you save."
+                  % (path, os.path.basename(twin)))
+            path = twin
+        else:
+            print("I can't find %s. Check the folder and the name." % path)
+            return 1
     parser = Parser(base_dir=os.path.dirname(os.path.abspath(path)))
     parser.parse_file(path)
     if check:

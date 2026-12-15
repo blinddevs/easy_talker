@@ -1,0 +1,5 @@
+note Your first game. Two lines, and it talks back to you.
+note Run it with: python easy_talker.py examples/first_game.talk
+
+ask "What is your name?" and keep the answer as name
+say "Hello, " and name and ". You just made a game."

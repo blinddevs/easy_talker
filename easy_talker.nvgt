@@ -893,7 +893,7 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	}
 
 	if (first == "otherwise" or first == "done") {
-		perr(line_no, "'" + first + "' without a group above it. It belongs under an if or a loop.");
+		perr(line_no, "'" + first + "' without a group above it. It belongs under an if or a loop, like: if score is more than 10, then a line, then done.");
 		return idx + 1;
 	}
 
@@ -1456,7 +1456,7 @@ bool match_call(et_node@ n, array<et_token@>@ toks, array<string>@ w, int line_n
 			if (j > ci) extra += " ";
 			extra += toks[j].text;
 		}
-		perr(line_no, "I did not expect '" + extra + "' after " + n.defn.pattern[0] + ".");
+		perr(line_no, "I did not expect '" + extra + "' after " + n.defn.pattern[0] + ". Leave those words off, or start a new line for them.");
 		return false;
 	}
 	return true;
@@ -1531,7 +1531,7 @@ void parse_lines_into(array<string>@ lines, array<et_node@>@ body_out) {
 		string first = tok_lower(toks[0]);
 		if (first == "note" or first == "done" or first == "otherwise") {
 			if (first != "note")
-				perr(i + 1, "'" + first + "' without a group above it. It belongs under an if or a loop.");
+				perr(i + 1, "'" + first + "' without a group above it. It belongs under an if or a loop, like: if score is more than 10, then a line, then done.");
 			i++;
 			continue;
 		}
@@ -1782,7 +1782,7 @@ et_value@ eval(et_expr@ e, int line_no) {
 			return make_num(0);
 		}
 		if (lv.items.length() == 0) {
-			fail(line_no, "I can't pick from an empty list.");
+			fail(line_no, "I can't pick from an empty list. Put something in it first, like: add \"cat\" to pets.");
 			return make_num(0);
 		}
 		return @lv.items[random(0, int(lv.items.length()) - 1)];
@@ -1820,7 +1820,7 @@ et_value@ eval(et_expr@ e, int line_no) {
 		et_value@ bv = eval(e.right, line_no);
 		if (g_flow == FLOW_ERROR) return make_num(0);
 		if (!is_numeric_value(av) or !is_numeric_value(bv)) {
-			fail(line_no, "I can only do math with numbers.");
+			fail(line_no, "I can only do math with numbers. Use a number, like 3, or a name that holds one.");
 			return make_num(0);
 		}
 		double a = to_number(av);
@@ -2113,7 +2113,7 @@ void et_run_one(et_node@ n) {
 		}
 		string path = resolve_sound(fname);
 		if (path == "") {
-			fail(ln, "I can't find " + fname + ". Check the folder and the name.");
+			fail(ln, "I can't find " + fname + ". Check the folder and the name. The sounds that come with easy talker are in the examples/sounds folder.");
 			return;
 		}
 		sound s;
@@ -2596,12 +2596,20 @@ void main() {
 		else if (path == "") path = a;
 	}
 	if (path == "") {
-		path = input_box("easy talker", "Type the name of the .talk file to run.").trim_whitespace();
+		path = input_box("easy talker", "Type the name of the .talk file to run. If you are new, type examples/first_game.talk and press Enter.").trim_whitespace();
 		if (path == "") exit();
 	}
 	if (!file_exists(path)) {
-		alert("easy talker", "I can't find " + path + ". Check the folder and the name.");
-		exit();
+		string twin = path + ".txt";
+		if (file_exists(twin)) {
+			// Notepad adds .txt to everything it saves, so the file the
+			// beginner means is almost always right there.
+			alert("easy talker", "I could not find " + path + ", but I did find " + twin + ", so I am running that one. Notepad adds .txt when it saves; next time choose All files when you save.");
+			path = twin;
+		} else {
+			alert("easy talker", "I can't find " + path + ". Check the folder and the name.");
+			exit();
+		}
 	}
 	{
 		int slash = path.find_last("/");
