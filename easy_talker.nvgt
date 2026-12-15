@@ -2729,23 +2729,42 @@ void main() {
 		// easy talker, so there is nothing to choose and nothing to set up.
 		// The program puts a working two line game next to itself if it is not
 		// there yet, reads it out, and runs it when Enter is pressed.
+		//
+		// Every step is guarded: if the file cannot be written, cannot be read
+		// back, or does not look like the game we meant to write, this falls
+		// back silently to the plain question main has always asked, so a
+		// beginner can never land in a half-built window.
 		string starter = "first_game.talk";
-		if (!file_exists(starter)) {
-			string two_lines = "ask \"What is your name?\" and keep the answer as name\n";
-			two_lines += "say \"Hello, \" and name and \". You just made a game.\"\n";
-			file_put_contents(starter, two_lines);
+		bool ready = false;
+		string two_lines = "ask \"What is your name?\" and keep the answer as name\n";
+		two_lines += "say \"Hello, \" and name and \". You just made a game.\"\n";
+		if (!file_exists(starter)) file_put_contents(starter, two_lines);
+		if (file_exists(starter)) {
+			string check = file_get_contents(starter);
+			if (check.find("What is your name?") >= 0) ready = true;
 		}
-		show_window("easy talker");
-		speak("This is first_game.talk, a working game in two lines, and it is in the same folder as me.", true);
-		string body = file_get_contents(starter);
-		array<string>@ lines = body.split("\n");
-		for (uint i = 0; i < lines.length(); i++) {
-			string one = lines[i].trim_whitespace();
-			if (one.length() > 0) speak(one, false);
+		if (ready) {
+			show_window("easy talker");
+			speak("This is first_game.talk, a working game in two lines, and it is in the same folder as me.", true);
+			string body = file_get_contents(starter);
+			array<string>@ lines = body.split("\n");
+			for (uint i = 0; i < lines.length(); i++) {
+				string one = lines[i].trim_whitespace();
+				if (one.length() > 0) speak(one, false);
+			}
+			speak("Press Enter to hear it run. To change the words, open first_game.talk in Notepad and save it, then run me again. For every word easy talker knows, run me with --words.", true);
+			// A wait with a limit: even if the keyboard never answers, the game
+			// starts on its own after about twenty seconds instead of hanging.
+			int waited = 0;
+			while (!key_pressed(KEY_RETURN) and waited < 1000) {
+				et_pause(20);
+				waited++;
+			}
+			path = starter;
+		} else {
+			path = input_box("easy talker", "Type the name of the .talk file to run. If you are new, type examples/first_game.talk and press Enter.").trim_whitespace();
+			if (path == "") exit();
 		}
-		speak("Press Enter to hear it run. To change the words, open first_game.talk in Notepad and save it, then run me again. For every word easy talker knows, run me with --words.", true);
-		while (!key_pressed(KEY_RETURN)) et_pause(20);
-		path = starter;
 	}
 	if (!file_exists(path)) {
 		string twin = path + ".txt";
