@@ -2725,9 +2725,27 @@ void main() {
 		else if (path == "") path = a;
 	}
 	if (path == "") {
-		path = input_box("easy talker", "Type the name of the .talk file to run. If you are new, type examples/first_game.talk and press Enter. To hear every word you can use, type words.").trim_whitespace();
-		if (path == "") exit();
-		if (path.lower() == "words") { say_words(); exit(); }
+		// Opening with nothing is the first minute of a beginner's life with
+		// easy talker, so there is nothing to choose and nothing to set up.
+		// The program puts a working two line game next to itself if it is not
+		// there yet, reads it out, and runs it when Enter is pressed.
+		string starter = "first_game.talk";
+		if (!file_exists(starter)) {
+			string two_lines = "ask \"What is your name?\" and keep the answer as name\n";
+			two_lines += "say \"Hello, \" and name and \". You just made a game.\"\n";
+			file_put_contents(starter, two_lines);
+		}
+		show_window("easy talker");
+		speak("This is first_game.talk, a working game in two lines, and it is in the same folder as me.", true);
+		string body = file_get_contents(starter);
+		array<string>@ lines = body.split("\n");
+		for (uint i = 0; i < lines.length(); i++) {
+			string one = lines[i].trim_whitespace();
+			if (one.length() > 0) speak(one, false);
+		}
+		speak("Press Enter to hear it run. To change the words, open first_game.talk in Notepad and save it, then run me again. For every word easy talker knows, run me with --words.", true);
+		while (!key_pressed(KEY_RETURN)) et_pause(20);
+		path = starter;
 	}
 	if (!file_exists(path)) {
 		string twin = path + ".txt";
