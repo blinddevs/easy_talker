@@ -1,0 +1,12 @@
+note A door that opens for a password. Run it with: python easy_talker.py examples/locked_door.talk
+
+say "A locked door stands in front of you"
+ask for a password twice "Choose a password for the door" and keep the answer as door password
+keep going
+  ask for a password "Say the password to open the door" and keep the answer as try
+  if try is door password
+    say "The door opens."
+    stop
+  done
+  say "The door does not move."
+done

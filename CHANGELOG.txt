@@ -1,3 +1,14 @@
+## v0.19
+
+- Password box: ask for a password "..." and keep the answer as name.
+  Nothing is spoken or shown as it is typed. Add twice and it asks a
+  second time and says so if the two are different.
+- ask for a number "..." and keep the answer as name keeps asking
+  until what they typed is a number, so a game never has to check.
+- Both readers understand both lines, the checker and the reader say
+  them back, the tutorial and the language reference have one line
+  each, and examples/locked_door.talk shows them together.
+
 ## v0.18 - 2026-11-14
 
 - Small tidy-ups: the tutorial points at echo_shot.talk and

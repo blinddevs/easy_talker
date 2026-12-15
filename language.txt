@@ -51,6 +51,14 @@ TALKING AND ASKING
   ask "Ready?" and keep the answer as reply
   ask yes or no "Play again?" and keep the answer as again
   choose from a menu "Main menu" with "Play", "Options", "Quit" and keep the choice as pick
+  ask for a password "Choose a password" and keep the answer as pass
+  ask for a password twice "Choose a password" and keep the answer as pass
+  ask for a number "How many players?" and keep the answer as players
+
+A password is never spoken or shown while it is typed, so nobody
+nearby hears it. twice asks a second time and says so if the two are
+different, and keeps asking until they match. ask for a number keeps
+asking until what they typed is a number.
 
 A menu reads its items aloud. Move with the arrow keys, choose
 with Enter.

@@ -180,6 +180,9 @@ class et_node {
 	string name2;
 	string text;
 	bool flag = false;
+	bool secret = false;   // ask for a password: typing is not echoed
+	bool twice = false;    // ask for a password twice: ask again and compare
+	bool number = false;   // ask for a number: keep asking until it is one
 	et_expr@ expr;
 	et_expr@ expr2;
 	et_expr@ expr3;
@@ -798,8 +801,21 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 	if (first == "ask") {
 		uint p = 1;
 		bool yesno = false;
+		bool secret = false;
+		bool twice = false;
+		bool number = false;
 		if (p + 2 < toks.length() and w[p] == "yes" and w[p + 1] == "or" and w[p + 2] == "no") {
 			yesno = true;
+			p += 3;
+		} else if (p + 2 < toks.length() and w[p] == "for" and w[p + 1] == "a" and w[p + 2] == "password") {
+			secret = true;
+			p += 3;
+			if (p < toks.length() and !toks[p].quoted and w[p] == "twice") {
+				twice = true;
+				p++;
+			}
+		} else if (p + 2 < toks.length() and w[p] == "for" and w[p + 1] == "a" and w[p + 2] == "number") {
+			number = true;
 			p += 3;
 		}
 		if (p >= toks.length() or !toks[p].quoted) {
@@ -811,6 +827,9 @@ int parse_one(array<string>@ lines, int idx, array<et_node@>@ body_out) {
 		n.line = line_no;
 		n.text = toks[p].text;
 		n.flag = yesno;
+		n.secret = secret;
+		n.twice = twice;
+		n.number = number;
 		n.name = parse_keep_name(w, p + 1, line_no);
 		if (n.name == "") return idx + 1;
 		body_out.insert_last(@n);
@@ -1983,6 +2002,34 @@ void et_run_one(et_node@ n) {
 		return;
 	}
 	case NK_ASK: {
+		if (n.secret) {
+			// Nothing is spoken or shown as it is typed, so a password stays
+			// private even with someone else in the room.
+			speak(n.text, true);
+			string first = read_hidden_line();
+			if (n.twice) {
+				while (true) {
+					speak("Type it again.", true);
+					string again = read_hidden_line();
+					if (again == first) break;
+					speak("Those two were not the same. Let us try again.", true);
+					speak(n.text, true);
+					first = read_hidden_line();
+				}
+			}
+			set_var(n.name, make_text(first.trim_whitespace()));
+			return;
+		}
+		if (n.number) {
+			while (true) {
+				string typed = input_box("easy talker asks", n.text);
+				if (is_number_string(typed.trim_whitespace())) {
+					set_var(n.name, make_num(parse_double(typed.trim_whitespace())));
+					return;
+				}
+				speak("I need a number there, like 3. Try again.", true);
+			}
+		}
 		string answer = input_box("easy talker asks", n.text);
 		if (n.flag) {
 			string f = answer.trim_whitespace().lower();
@@ -2378,6 +2425,36 @@ void et_run_one(et_node@ n) {
 	}
 }
 
+// Read a line without speaking or showing a single character of it. Only what
+// a password box needs: letters, numbers, space and backspace.
+string read_hidden_line() {
+	string value = "";
+	string lower = "abcdefghijklmnopqrstuvwxyz";
+	string upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+	while (true) {
+		et_pause(10);
+		if (key_pressed(KEY_RETURN)) break;
+		if (key_pressed(KEY_BACK)) {
+			if (value.length() > 0) value = value.substr(0, value.length() - 1);
+			continue;
+		}
+		if (key_pressed(KEY_SPACE)) {
+			value += " ";
+			continue;
+		}
+		bool shift = key_down(KEY_LSHIFT) or key_down(KEY_RSHIFT);
+		for (int c = KEY_A; c <= KEY_Z; c++) {
+			if (key_pressed(c)) {
+				uint at = uint(c - KEY_A);
+				value += shift ? upper.substr(at, 1) : lower.substr(at, 1);
+			}
+		}
+		for (int d = KEY_0; d <= KEY_9; d++)
+			if (key_pressed(d)) value += "" + (d - KEY_0);
+	}
+	return value;
+}
+
 string run_menu(const string&in title, array<string>@ labels) {
 	speak(title + ". " + labels.length() + " choices. Use the up and down arrows. Enter chooses.", true);
 	int pos = 0;
@@ -2483,9 +2560,14 @@ void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
 		case NK_TAKE:
 			out_lines.insert_last(pad + "Line " + n.line + ": " + (n.kind == NK_ADD ? "add into " : "take from ") + n.name);
 			break;
-		case NK_ASK:
-			out_lines.insert_last(pad + "Line " + n.line + ": ask, keep the answer as " + n.name);
+		case NK_ASK: {
+			string what = "ask";
+			if (n.secret) what = n.twice ? "ask for a password twice" : "ask for a password";
+			else if (n.number) what = "ask for a number";
+			else if (n.flag) what = "ask yes or no";
+			out_lines.insert_last(pad + "Line " + n.line + ": " + what + ", keep the answer as " + n.name);
 			break;
+		}
 		case NK_MENU:
 			out_lines.insert_last(pad + "Line " + n.line + ": a menu called " + n.text);
 			break;

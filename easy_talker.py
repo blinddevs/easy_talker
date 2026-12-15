@@ -18,6 +18,7 @@ none, the program still runs and says so once.
 """
 
 import difflib
+import getpass
 import os
 import queue
 import random
@@ -410,8 +411,24 @@ class Parser:
             wi, _ = words(toks)
             rest = toks[1:]
             yesno = False
+            secret = False
+            twice = False
+            number = False
             if [w.lower() for w, _ in rest[:3]] == ["yes", "or", "no"]:
                 yesno = True
+                rest = rest[3:]
+            elif [w.lower() for w, _ in rest[:3]] == ["for", "a", "password"]:
+                # ask for a password "Choose a password" and keep the
+                # answer as pass
+                secret = True
+                rest = rest[3:]
+                if rest and not rest[0][1] and rest[0][0].lower() == "twice":
+                    twice = True
+                    rest = rest[1:]
+            elif [w.lower() for w, _ in rest[:3]] == ["for", "a", "number"]:
+                # ask for a number "How many players?" and keep the answer
+                # as players
+                number = True
                 rest = rest[3:]
             if not rest or not rest[0][1]:
                 raise TalkError(line_no, 'ask needs a question in quotes, '
@@ -421,6 +438,7 @@ class Parser:
             tail = [w.lower() for w, _ in rest[1:]]
             name = self.parse_keep(tail, line_no, "ask")
             return Cmd("ask", line_no, prompt=prompt, yesno=yesno,
+                       secret=secret, twice=twice, number=number,
                        name=name), idx + 1
 
         if first == "choose":
@@ -1590,6 +1608,42 @@ class Runner:
             answer = ""
         return answer.strip()
 
+    def ask_secret(self, prompt, line_no, twice):
+        """Ask with the typing hidden: the answer is not echoed, so nobody
+        nearby and no screen reader hears or shows it. With twice, ask a
+        second time and keep asking until the two answers match."""
+        text = to_text(self.eval(prompt, line_no)) if isinstance(prompt, tuple) \
+            else prompt
+        first = self.read_hidden(text)
+        if not twice:
+            return first.strip()
+        while True:
+            second = self.read_hidden("Type it again.")
+            if second.strip() == first.strip():
+                return first.strip()
+            print("Those two were not the same. Let us try again.")
+            first = self.read_hidden(text)
+
+    def read_hidden(self, prompt):
+        print(prompt)
+        try:
+            if sys.stdin is not None and sys.stdin.isatty():
+                return getpass.getpass("> ")
+            return input("> ")
+        except EOFError:
+            return ""
+
+    def ask_number(self, prompt, line_no):
+        """Ask until the answer is a number, then keep the number."""
+        text = to_text(self.eval(prompt, line_no)) if isinstance(prompt, tuple) \
+            else prompt
+        while True:
+            answer = self.ask(text, line_no)
+            value = to_number(answer)
+            if value is not None:
+                return value
+            print("I need a number there, like 3. Try again.")
+
     def menu(self, title, items, line_no):
         labels = [to_text(self.eval(e, line_no)) for e in items]
         if not labels:
@@ -1665,8 +1719,16 @@ class Runner:
                                 "take 5 from score.")
             self.env[node.name] = current - value
         elif k == "ask":
-            answer = self.ask(("text", node.prompt), ln)
-            if node.yesno:
+            if getattr(node, "secret", False):
+                answer = self.ask_secret(("text", node.prompt), ln,
+                                         getattr(node, "twice", False))
+            elif getattr(node, "number", False):
+                answer = self.ask_number(("text", node.prompt), ln)
+            else:
+                answer = self.ask(("text", node.prompt), ln)
+            if getattr(node, "number", False):
+                self.env[node.name] = to_number(answer)
+            elif node.yesno:
                 first = answer.strip().lower()[:1]
                 self.env[node.name] = "yes" if first == "y" else "no"
             else:
@@ -1941,8 +2003,17 @@ def describe(body, out, indent=0):
             out.append("%sLine %d: %s %s %s" % (pad, ln, k, link,
                                                 node.name))
         elif k == "ask":
-            out.append("%sLine %d: ask, keep the answer as %s"
-                       % (pad, ln, node.name))
+            if getattr(node, "secret", False):
+                what = ("ask for a password twice" if getattr(node, "twice", False)
+                        else "ask for a password")
+            elif getattr(node, "number", False):
+                what = "ask for a number"
+            elif node.yesno:
+                what = "ask yes or no"
+            else:
+                what = "ask"
+            out.append("%sLine %d: %s, keep the answer as %s"
+                       % (pad, ln, what, node.name))
         elif k == "menu":
             out.append("%sLine %d: a menu called %s" % (pad, ln, node.title))
         elif k == "if":

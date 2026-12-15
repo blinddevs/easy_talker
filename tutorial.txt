@@ -57,6 +57,13 @@ puts what they typed into a name. For a yes/no question:
     say "Me too."
   done
 
+For a password, nothing is spoken or shown as they type:
+
+  ask for a password "Choose a password" and keep the answer as pass
+
+Add the word twice and they type it twice, and it says so if the two
+are different. ask for a number keeps asking until they type a number.
+
 
 PART 4. CHOICES WITH IF
 
