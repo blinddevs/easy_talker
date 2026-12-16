@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """
-easy talker runner, version 0.5.
+easy talker runner, version 1.0.
+
+This is the reference implementation and the test harness, not the runner
+players use. Players run easy_talker.exe, built from easy_talker.nvgt.
+It exists so the language has a second, readable implementation to hold
+the NVGT runner against, and so the checks can run without NVGT.
+A language change has to land here and in easy_talker.nvgt in the same
+commit; tests/check_read.sh compares the two and fails when they differ.
 
 easy talker is a very easy scripting language for audio games.
 Every line is a plain English sentence. One line does one thing.

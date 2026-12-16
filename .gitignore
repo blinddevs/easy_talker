@@ -1,0 +1,6 @@
+# Builds and run-time files that do not belong in the repository.
+*.tar.gz
+*.exe
+first_game.talk
+__pycache__/
+*.pyc
