@@ -13,62 +13,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Get NVGT
+      - name: Get and install NVGT quietly
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.exe" -OutFile nvgt_dl.exe
-          Get-Item nvgt_dl.exe | Select-Object Name, Length
+          Invoke-WebRequest -Uri "https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.exe" -OutFile nvgt_setup.exe
+          $p = Start-Process -FilePath (Resolve-Path .\nvgt_setup.exe).Path -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru
+          if (-not $p.WaitForExit(180000)) { throw "installer did not finish" }
+          Write-Host "installer exit $($p.ExitCode)"
+          Get-ChildItem C:\nvgt | Select-Object Name | Format-Table -AutoSize
 
-      - name: Install NVGT quietly and find the compiler
+      - name: Compile with the installed compiler
         shell: pwsh
         run: |
-          $dl = (Resolve-Path .\nvgt_dl.exe).Path
-          $flagSets = @(
-            @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'),
-            @('/S','/D=C:\nvgt'),
-            @('-silent'),
-            @('--silent')
-          )
-          $found = @()
-          foreach ($fs in $flagSets) {
-            Write-Host "trying flags: $($fs -join ' ')"
-            $p = Start-Process -FilePath $dl -ArgumentList $fs -PassThru
-            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Write-Host "  still running after 90s" }
-            else { Write-Host "  exit $($p.ExitCode)" }
-            Start-Sleep -Seconds 3
-            $roots = @("C:\nvgt", $env:LOCALAPPDATA, $env:PROGRAMFILES, ${env:PROGRAMFILES(X86)}, $env:PROGRAMDATA, (Get-Location).Path)
-            foreach ($r in $roots) {
-              if ($r -and (Test-Path $r)) {
-                $found += Get-ChildItem -Path $r -Filter nvgt.exe -Recurse -Depth 6 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
-              }
-            }
-            $found = @($found | Sort-Object -Unique)
-            Write-Host "  candidates now: $($found.Count)"
-            if ($found.Count -gt 0) { break }
-          }
-          $found | ForEach-Object { Write-Host "  $_" }
-          if ($found.Count -gt 0) { Set-Content -Path nvgt_path.txt -Value $found[0] -Encoding ascii }
-
-      - name: Compile
-        shell: pwsh
-        run: |
-          $cand = @()
-          if ((Test-Path nvgt_path.txt) -and (Get-Content nvgt_path.txt)) { $cand += (Get-Content nvgt_path.txt | Select-Object -First 1).Trim() }
-          $cand += (Resolve-Path .\nvgt_dl.exe).Path
-          foreach ($exe in $cand) {
-            if (-not $exe -or -not (Test-Path $exe)) { continue }
-            Write-Host "trying $exe"
-            $p = Start-Process -FilePath $exe -ArgumentList @("-q","-c","easy_talker.nvgt") -PassThru -NoNewWindow
-            if ($p.WaitForExit(240000)) {
-              Write-Host "exit code $($p.ExitCode)"
-              if (Test-Path easy_talker.tar.gz) { Write-Host "BUILT with $exe"; Get-ChildItem easy_talker.tar.gz | Select-Object Name, Length; exit 0 }
-            } else {
-              Write-Host "timed out with $exe"
-              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            }
-          }
-          Write-Host "no build produced"
-          exit 1
+          $exe = "C:\nvgt\nvgt.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList @("-q","-c","easy_talker.nvgt") -WorkingDirectory (Get-Location).Path -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw "compile timed out" }
+          Write-Host "exit $($p.ExitCode)"
+          Write-Host "--- stdout"; Get-Content out.txt -ErrorAction SilentlyContinue
+          Write-Host "--- stderr"; Get-Content err.txt -ErrorAction SilentlyContinue
+          Write-Host "--- files here"; Get-ChildItem | Select-Object Name, Length | Format-Table -AutoSize
+          Write-Host "--- files in C:\nvgt"; Get-ChildItem C:\nvgt | Select-Object Name, Length | Format-Table -AutoSize
+          $built = Get-ChildItem -Path . -Filter *.tar.gz -ErrorAction SilentlyContinue
+          if (-not $built) { $built = Get-ChildItem -Path C:\nvgt -Filter easy_talker*.tar.gz -ErrorAction SilentlyContinue }
+          if (-not $built) { throw "no package produced" }
+          $built | ForEach-Object { Write-Host "BUILT $($_.FullName) $($_.Length)" }
+          Copy-Item $built[0].FullName .\easy_talker.tar.gz -Force
 
       - name: Upload the built package
         uses: actions/upload-artifact@v4
