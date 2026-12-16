@@ -33,15 +33,13 @@ jobs:
           Write-Host "--- stderr"; Get-Content err.txt -ErrorAction SilentlyContinue
           Write-Host "--- files here"; Get-ChildItem | Select-Object Name, Length | Format-Table -AutoSize
           Write-Host "--- files in C:\nvgt"; Get-ChildItem C:\nvgt | Select-Object Name, Length | Format-Table -AutoSize
-          $built = Get-ChildItem -Path . -Filter *.tar.gz -ErrorAction SilentlyContinue
-          if (-not $built) { $built = Get-ChildItem -Path C:\nvgt -Filter easy_talker*.tar.gz -ErrorAction SilentlyContinue }
+          $built = Get-ChildItem -Path . -Filter easy_talker.zip -ErrorAction SilentlyContinue
           if (-not $built) { throw "no package produced" }
           $built | ForEach-Object { Write-Host "BUILT $($_.FullName) $($_.Length)" }
-          Copy-Item $built[0].FullName .\easy_talker.tar.gz -Force
 
       - name: Upload the built package
         uses: actions/upload-artifact@v4
         with:
           name: easy_talker-windows
-          path: easy_talker.tar.gz
+          path: easy_talker.zip
           if-no-files-found: error
