@@ -1516,10 +1516,16 @@ string closest_word(const string&in w, array<string>@ candidates) {
 }
 
 string join_path(const string&in dir, const string&in fname) {
-	if (fname.find_first("/") >= 0 or fname.find_first("\\") >= 0 or dir == "") return fname;
+	if (dir == "") return fname;
+	// An absolute path is a whole path already. Anything else belongs to the
+	// folder the program lives in, including a relative one like ../sounds or
+	// a subfolder, so a program moved to another computer still finds its
+	// files. This used to pass any name with a slash straight through, which
+	// left ../sounds relative to the current folder instead of the program.
+	if (fname.starts_with("/") or fname.starts_with("\\")) return fname;
 	if (fname.length() > 1 and fname.substr(1, 1) == ":") return fname; // windows drive
 	string d = dir;
-	if (!d.ends_with("/")) d += "/";
+	if (!d.ends_with("/") and !d.ends_with("\\")) d += "/";
 	return d + fname;
 }
 
