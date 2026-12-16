@@ -2779,7 +2779,14 @@ void main() {
 		}
 	}
 	{
+		// The folder the program lives in, so include, save and load find
+		// their files beside the program rather than beside the exe. Windows
+		// paths use a backslash, so both separators have to be looked for;
+		// taking only the forward slash left the base folder as the current
+		// directory and broke every include on Windows.
 		int slash = path.find_last("/");
+		int backslash = path.find_last("\\");
+		if (backslash > slash) slash = backslash;
 		if (slash >= 0) g_base_dir = path.substr(0, uint(slash));
 	}
 	show_window("easy talker");

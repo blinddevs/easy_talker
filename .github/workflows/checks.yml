@@ -32,6 +32,11 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
         run: NVGT=$PWD/nv/nvgt sh tests/check_read.sh
 
+      - name: Every example must start on both runners
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: NVGT=$PWD/nv/nvgt sh tests/check_run.sh
+
   python-only:
     name: Python runner alone, for contributors without NVGT
     runs-on: ubuntu-latest
@@ -44,3 +49,5 @@ jobs:
         run: sh tests/check_all.sh
       - name: Every broken script must be caught
         run: sh tests/check_errors.sh
+      - name: Every example must start
+        run: sh tests/check_run.sh

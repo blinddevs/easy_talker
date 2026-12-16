@@ -29,6 +29,31 @@ jobs:
           if (-not (Test-Path easy_talker.exe)) { throw "no exe inside the package" }
           Get-Item easy_talker.exe | Select-Object Name, Length
 
+      - name: Run every example from a Windows path
+        shell: pwsh
+        run: |
+          $exe = "C:\nvgt\nvgt.exe"
+          $root = (Get-Location).Path
+          $files = Get-ChildItem examples\*.talk, examples\tiny\*.talk
+          $fail = 0
+          foreach ($f in $files) {
+            $rel = $f.FullName.Substring($root.Length + 1)
+            $log = Join-Path $env:TEMP "run.txt"
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath $exe -ArgumentList @("easy_talker.nvgt","--",$rel,"--log",$log) -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            if (Test-Path $log) {
+              $text = Get-Content $log -Raw
+              if ($text -match "I can't run this yet|I can't find|I do not know the word") {
+                Write-Host "FAIL $rel"
+                Write-Host $text
+                $fail = 1
+              }
+            }
+          }
+          if ($fail -ne 0) { exit 1 }
+          Write-Host "Every example starts from a Windows path: $($files.Count) programs."
+
       - name: Assemble the download
         shell: pwsh
         run: |
