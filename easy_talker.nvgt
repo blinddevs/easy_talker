@@ -2854,7 +2854,7 @@ void main() {
 		et_wait_for_speech();
 		exit();
 	}
-	g_report_wait = true; // from here on a person is watching a program run
+	g_report_wait = !read_aloud; // a person watching a program run, not a read-aloud pass
 	if (g_errors.length() > 0) {
 		et_show_errors("I can't run this yet. Fix these first:", g_errors);
 		et_wait_for_speech();
