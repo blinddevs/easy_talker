@@ -1,13 +1,11 @@
 name: build windows
 
 on:
-  push:
-    branches: [ ci-nvgt-probe ]
   workflow_dispatch:
 
 jobs:
   build:
-    name: compile easy_talker.nvgt into a Windows program
+    name: build the Windows package
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -20,26 +18,33 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path .\nvgt_setup.exe).Path -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru
           if (-not $p.WaitForExit(180000)) { throw "installer did not finish" }
           Write-Host "installer exit $($p.ExitCode)"
-          Get-ChildItem C:\nvgt | Select-Object Name | Format-Table -AutoSize
 
-      - name: Compile with the installed compiler
+      - name: Compile the runner
         shell: pwsh
         run: |
-          $exe = "C:\nvgt\nvgt.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList @("-q","-c","easy_talker.nvgt") -WorkingDirectory (Get-Location).Path -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $p = Start-Process -FilePath "C:\nvgt\nvgt.exe" -ArgumentList @("-q","-c","easy_talker.nvgt") -WorkingDirectory (Get-Location).Path -PassThru -NoNewWindow
           if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw "compile timed out" }
-          Write-Host "exit $($p.ExitCode)"
-          Write-Host "--- stdout"; Get-Content out.txt -ErrorAction SilentlyContinue
-          Write-Host "--- stderr"; Get-Content err.txt -ErrorAction SilentlyContinue
-          Write-Host "--- files here"; Get-ChildItem | Select-Object Name, Length | Format-Table -AutoSize
-          Write-Host "--- files in C:\nvgt"; Get-ChildItem C:\nvgt | Select-Object Name, Length | Format-Table -AutoSize
-          $built = Get-ChildItem -Path . -Filter easy_talker.zip -ErrorAction SilentlyContinue
-          if (-not $built) { throw "no package produced" }
-          $built | ForEach-Object { Write-Host "BUILT $($_.FullName) $($_.Length)" }
+          if (-not (Test-Path easy_talker.zip)) { throw "no package produced" }
+          Expand-Archive -Path easy_talker.zip -DestinationPath . -Force
+          if (-not (Test-Path easy_talker.exe)) { throw "no exe inside the package" }
+          Get-Item easy_talker.exe | Select-Object Name, Length
 
-      - name: Upload the built package
+      - name: Assemble the download
+        shell: pwsh
+        run: |
+          $name = "easy_talker-1.0-windows"
+          New-Item -ItemType Directory -Force -Path $name | Out-Null
+          Copy-Item easy_talker.exe $name
+          Copy-Item README-FIRST.txt, README.txt, tutorial.txt, language.txt, playing_online.txt, LICENSE.txt, CHANGELOG.txt $name
+          Copy-Item docs $name\docs -Recurse
+          Copy-Item examples $name\examples -Recurse
+          Remove-Item "$name\examples\best.txt" -ErrorAction SilentlyContinue
+          Compress-Archive -Path $name -DestinationPath "$name.zip" -CompressionLevel Optimal
+          Get-Item "$name.zip" | Select-Object Name, Length
+
+      - name: Upload the package
         uses: actions/upload-artifact@v4
         with:
-          name: easy_talker-windows
-          path: easy_talker.zip
+          name: easy_talker-1.0-windows
+          path: easy_talker-1.0-windows.zip
           if-no-files-found: error
