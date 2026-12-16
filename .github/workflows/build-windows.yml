@@ -19,30 +19,41 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.exe" -OutFile nvgt_dl.exe
           Get-Item nvgt_dl.exe | Select-Object Name, Length
 
-      - name: Try a silent install, then find the compiler
+      - name: Install NVGT quietly and find the compiler
         shell: pwsh
         run: |
           $dl = (Resolve-Path .\nvgt_dl.exe).Path
-          $p = Start-Process -FilePath $dl -ArgumentList '/S' -PassThru
-          if (-not $p.WaitForExit(180000)) { Write-Host "installer still running after 3 minutes"; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
-          else { Write-Host "installer exit $($p.ExitCode)" }
-          Start-Sleep -Seconds 5
-          $roots = @($env:LOCALAPPDATA, $env:PROGRAMFILES, ${env:PROGRAMFILES(X86)}, $env:USERPROFILE, (Get-Location).Path)
+          $flagSets = @(
+            @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'),
+            @('/S','/D=C:\nvgt'),
+            @('-silent'),
+            @('--silent')
+          )
           $found = @()
-          foreach ($r in $roots) {
-            if ($r -and (Test-Path $r)) {
-              $found += Get-ChildItem -Path $r -Filter nvgt.exe -Recurse -ErrorAction SilentlyContinue -Depth 4 | Select-Object -ExpandProperty FullName
+          foreach ($fs in $flagSets) {
+            Write-Host "trying flags: $($fs -join ' ')"
+            $p = Start-Process -FilePath $dl -ArgumentList $fs -PassThru
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Write-Host "  still running after 90s" }
+            else { Write-Host "  exit $($p.ExitCode)" }
+            Start-Sleep -Seconds 3
+            $roots = @("C:\nvgt", $env:LOCALAPPDATA, $env:PROGRAMFILES, ${env:PROGRAMFILES(X86)}, $env:PROGRAMDATA, (Get-Location).Path)
+            foreach ($r in $roots) {
+              if ($r -and (Test-Path $r)) {
+                $found += Get-ChildItem -Path $r -Filter nvgt.exe -Recurse -Depth 6 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+              }
             }
+            $found = @($found | Sort-Object -Unique)
+            Write-Host "  candidates now: $($found.Count)"
+            if ($found.Count -gt 0) { break }
           }
-          Write-Host "candidates:"; $found | ForEach-Object { Write-Host "  $_" }
-          $found | Where-Object { $_ -notmatch 'nvgt_dl' } | Select-Object -First 1 | Out-File -Encoding ascii nvgt_path.txt
-          Get-Content nvgt_path.txt -ErrorAction SilentlyContinue
+          $found | ForEach-Object { Write-Host "  $_" }
+          if ($found.Count -gt 0) { Set-Content -Path nvgt_path.txt -Value $found[0] -Encoding ascii }
 
       - name: Compile
         shell: pwsh
         run: |
           $cand = @()
-          if (Test-Path nvgt_path.txt) { $cand += (Get-Content nvgt_path.txt).Trim() }
+          if ((Test-Path nvgt_path.txt) -and (Get-Content nvgt_path.txt)) { $cand += (Get-Content nvgt_path.txt | Select-Object -First 1).Trim() }
           $cand += (Resolve-Path .\nvgt_dl.exe).Path
           foreach ($exe in $cand) {
             if (-not $exe -or -not (Test-Path $exe)) { continue }
