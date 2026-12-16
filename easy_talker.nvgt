@@ -2549,6 +2549,8 @@ void et_out(const string&in text, bool interrupt = true) {
 // A program that only says something used to exit while the voice was still
 // talking, so the last line was cut off. Everything that ends the program
 // now waits for the voice itself, not for a guessed number of seconds.
+bool g_report_wait = false; // true only while a program is being run
+
 bool et_speech_busy() {
 	if (!use_sr or !screen_reader_has_speech()) return tts.speaking;
 	return screen_reader_is_speaking();
@@ -2565,6 +2567,7 @@ void et_wait_for_speech() {
 	uint64 start = ticks();
 	while (et_speech_busy() and ticks() - start < 120000)
 		sleep(50);
+	if (!g_report_wait) return;
 	if (et_speech_busy())
 		et_log_only("The voice was still talking after two minutes, so easy talker stopped waiting for it.");
 	et_log_only("The voice has finished.");
@@ -2851,6 +2854,7 @@ void main() {
 		et_wait_for_speech();
 		exit();
 	}
+	g_report_wait = true; // from here on a person is watching a program run
 	if (g_errors.length() > 0) {
 		et_show_errors("I can't run this yet. Fix these first:", g_errors);
 		et_wait_for_speech();
