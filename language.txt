@@ -55,6 +55,10 @@ TALKING AND ASKING
   ask for a password twice "Choose a password" and keep the answer as pass
   ask for a number "How many players?" and keep the answer as players
 
+As you type an answer every letter is spoken, backspace says what it
+removed, and Enter reads the line back. To type silently, set
+"echo typing = off" in easy_talker-settings.txt or add --no-echo.
+
 A password is never spoken or shown while it is typed, so nobody
 nearby hears it. twice asks a second time and says so if the two are
 different, and keeps asking until they match. ask for a number keeps

@@ -41,7 +41,7 @@ jobs:
             $log = Join-Path $env:TEMP "run.txt"
             Remove-Item $log -ErrorAction SilentlyContinue
             $p = Start-Process -FilePath $exe -ArgumentList @("easy_talker.nvgt","--",$rel,"--log",$log) -PassThru -NoNewWindow
-            if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            if (-not $p.WaitForExit(12000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
             if (Test-Path $log) {
               $text = Get-Content $log -Raw
               if ($text -match "I can't run this yet|I can't find|I do not know the word") {
@@ -60,7 +60,7 @@ jobs:
           $name = "easy_talker-1.0-windows"
           New-Item -ItemType Directory -Force -Path $name | Out-Null
           Copy-Item easy_talker.exe $name
-          Copy-Item README-FIRST.txt, README.txt, tutorial.txt, language.txt, playing_online.txt, LICENSE.txt, CHANGELOG.txt $name
+          Copy-Item README-FIRST.txt, README.txt, tutorial.txt, language.txt, playing_online.txt, LICENSE.txt, CHANGELOG.txt, easy_talker-settings.txt $name
           Copy-Item docs $name\docs -Recurse
           Copy-Item examples $name\examples -Recurse
           Remove-Item "$name\examples\best.txt" -ErrorAction SilentlyContinue

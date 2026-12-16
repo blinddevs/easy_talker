@@ -2133,6 +2133,47 @@ def describe(body, out, indent=0):
 # Main
 # ---------------------------------------------------------------
 
+def library_message(path):
+    """A file that only defines commands is a library, not a game.
+
+    Say so in plain words, and name a script that includes it when one sits
+    beside it, so a beginner who opens the wrong file is pointed at the right
+    one instead of seeing nothing at all.
+    """
+    here = os.path.dirname(os.path.abspath(path))
+    name = os.path.basename(path)
+    words = ["This file only defines commands for other scripts to use.",
+             "It does nothing on its own."]
+    # A library says in a note which script uses it, so the answer travels
+    # with the file instead of needing the folder to be searched.
+    try:
+        own = open(os.path.abspath(path), encoding="utf-8").read().splitlines()
+        for line in own:
+            if line.strip().lower().startswith("note"):
+                for word in line.split():
+                    if word.endswith(".talk") and word != name:
+                        words.append("Try %s, which uses it."
+                                     % word.strip(",.;:"))
+                        return " ".join(words)
+    except OSError:
+        pass
+    try:
+        for other in sorted(os.listdir(here)):
+            if not other.endswith(".talk") or other == name:
+                continue
+            try:
+                text = open(os.path.join(here, other), encoding="utf-8").read()
+            except OSError:
+                continue
+            if ('include "%s"' % name) in text:
+                words.append("Try %s, which uses it." % other)
+                return " ".join(words)
+    except OSError:
+        pass
+    words.append("Include it from your own game, or run one of the examples.")
+    return " ".join(words)
+
+
 def main(argv):
     args = [a for a in argv[1:]]
     check = "--check" in args
@@ -2169,6 +2210,9 @@ def main(argv):
         for e in parser.errors:
             print(e)
         return 1
+    if not read_aloud and not parser.program.body and parser.program.commands:
+        print(library_message(path))
+        return 0
     if read_aloud:
         out = []
         describe(parser.program.body, out)

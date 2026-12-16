@@ -37,6 +37,15 @@ running). Questions pop up a small dialog where you type and press
 Enter. Menus work with the up and down arrows and Enter.
 
 
+TYPING YOUR ANSWERS
+
+When a game asks a question, every letter is spoken as you type it,
+backspace says what it removed, and Enter reads the whole line back.
+That is on by default. To type silently, open easy_talker-settings.txt
+beside easy_talker.exe and set "echo typing = off", or add --no-echo
+for one run.
+
+
 CHECK MODE AND READ ALOUD MODE
 
   easy_talker.exe --check mygame.talk

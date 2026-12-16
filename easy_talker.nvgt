@@ -2028,7 +2028,8 @@ void et_run_one(et_node@ n) {
 		}
 		if (n.number) {
 			while (true) {
-				string typed = input_box("easy talker asks", n.text);
+				speak(n.text, true);
+				string typed = read_line(g_echo_typing);
 				if (is_number_string(typed.trim_whitespace())) {
 					set_var(n.name, make_num(parse_double(typed.trim_whitespace())));
 					return;
@@ -2036,7 +2037,8 @@ void et_run_one(et_node@ n) {
 				speak("I need a number there, like 3. Try again.", true);
 			}
 		}
-		string answer = input_box("easy talker asks", n.text);
+		speak(n.text, true);
+		string answer = read_line(g_echo_typing);
 		if (n.flag) {
 			string f = answer.trim_whitespace().lower();
 			set_var(n.name, make_text(f.length() > 0 and f.substr(0, 1) == "y" ? "yes" : "no"));
@@ -2431,34 +2433,86 @@ void et_run_one(et_node@ n) {
 	}
 }
 
-// Read a line without speaking or showing a single character of it. Only what
-// a password box needs: letters, numbers, space and backspace.
-string read_hidden_line() {
+// Typing echo. A person typing an answer has to hear what they typed, so every
+// key is spoken as it lands, backspace says what it removed, and Enter reads
+// the whole line back. It is on unless it is turned off in the settings file
+// or with --no-echo.
+bool g_echo_typing = true;
+
+void load_settings() {
+	string path = join_path(g_base_dir, "easy_talker-settings.txt");
+	if (!file_exists(path)) path = "easy_talker-settings.txt";
+	if (!file_exists(path)) return;
+	string text = file_get_contents(path);
+	array<string>@ lines = text.split("\n", true, true);
+	for (uint i = 0; i < lines.length(); i++) {
+		string line = lines[i].trim_whitespace();
+		if (line.length() == 0 or line.starts_with("//")) continue;
+		int eq = line.find_first("=");
+		if (eq < 0) continue;
+		string key = line.substr(0, uint(eq)).trim_whitespace();
+		string val = line.substr(uint(eq) + 1).trim_whitespace();
+		if (key == "echo typing") g_echo_typing = (val != "off" and val != "no" and val != "false");
+	}
+}
+
+// Reads a line of typing one key at a time. With echo on it says every
+// character as it is typed, says what backspace removed, and reads the line
+// back when Enter is pressed. With echo off nothing is spoken, which is what
+// a password box needs.
+string read_line(bool echo) {
 	string value = "";
 	string lower = "abcdefghijklmnopqrstuvwxyz";
 	string upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 	while (true) {
 		et_pause(10);
-		if (key_pressed(KEY_RETURN)) break;
+		if (key_pressed(KEY_ESCAPE)) {
+			value = "";
+			if (echo) speak("Cancelled.", true);
+			break;
+		}
+		if (key_pressed(KEY_RETURN)) {
+			if (echo) {
+				if (value.length() == 0) speak("You typed nothing.", true);
+				else speak("You typed: " + value, true);
+			}
+			break;
+		}
 		if (key_pressed(KEY_BACK)) {
-			if (value.length() > 0) value = value.substr(0, value.length() - 1);
+			if (value.length() > 0) {
+				string gone = value.substr(value.length() - 1, 1);
+				value = value.substr(0, value.length() - 1);
+				if (echo) speak(gone == " " ? "space removed" : gone + " removed", true);
+			} else if (echo)
+				speak("Nothing to erase.", true);
 			continue;
 		}
 		if (key_pressed(KEY_SPACE)) {
 			value += " ";
+			if (echo) speak("space", true);
 			continue;
 		}
 		bool shift = key_down(KEY_LSHIFT) or key_down(KEY_RSHIFT);
 		for (int c = KEY_A; c <= KEY_Z; c++) {
 			if (key_pressed(c)) {
 				uint at = uint(c - KEY_A);
-				value += shift ? upper.substr(at, 1) : lower.substr(at, 1);
+				string ch = shift ? upper.substr(at, 1) : lower.substr(at, 1);
+				value += ch;
+				if (echo) speak(ch, true);
 			}
 		}
 		for (int d = KEY_0; d <= KEY_9; d++)
-			if (key_pressed(d)) value += "" + (d - KEY_0);
+			if (key_pressed(d)) {
+				string ch = "" + (d - KEY_0);
+				value += ch;
+				if (echo) speak(ch, true);
+			}
 	}
 	return value;
+}
+
+string read_hidden_line() {
+	return read_line(false);
 }
 
 string run_menu(const string&in title, array<string>@ labels) {
@@ -2763,6 +2817,36 @@ void say_words() {
 	wait(500);
 }
 
+
+// A file that only defines commands is a library, not a game. Say so in
+// plain words, and name a script beside it that includes it, so someone who
+// opens the wrong file is pointed at the right one instead of seeing nothing.
+string library_message(const string&in path) {
+	string base = path;
+	int cut = base.find_last("/");
+	int cut2 = base.find_last("\\");
+	if (cut2 > cut) cut = cut2;
+	if (cut >= 0) base = base.substr(uint(cut) + 1);
+	string words = "This file only defines commands for other scripts to use. It does nothing on its own.";
+	// A library says in a note which script uses it, so the answer travels
+	// with the file instead of needing the folder to be searched.
+	string own = file_get_contents(path);
+	array<string>@ lines = own.split("\n", true, true);
+	for (uint i = 0; i < lines.length(); i++) {
+		string line = lines[i].trim_whitespace();
+		if (!line.starts_with("note")) continue;
+		array<string>@ parts = line.split(" ");
+		for (uint j = 0; j < parts.length(); j++) {
+			string w = parts[j].trim_whitespace();
+			while (w.ends_with(".") or w.ends_with(",") or w.ends_with(";"))
+				w = w.substr(0, w.length() - 1);
+			if (w.ends_with(".talk") and w != base)
+				return words + " Try " + w + ", which uses it.";
+		}
+	}
+	return words + " Include it from your own game, or run one of the examples.";
+}
+
 void main() {
 	bool check = false;
 	bool read_aloud = false;
@@ -2774,6 +2858,8 @@ void main() {
 		else if (a == "--read") read_aloud = true;
 		else if (a == "--words") { say_words(); exit(); }
 		else if (a == "--log" and i + 1 < ARGS.length()) { g_log_file = ARGS[i + 1]; i++; }
+		else if (a == "--no-echo") g_echo_typing = false;
+		else if (a == "--echo") g_echo_typing = true;
 		else if (path == "") path = a;
 	}
 	if (path == "") {
@@ -2841,6 +2927,7 @@ void main() {
 		if (backslash > slash) slash = backslash;
 		if (slash >= 0) g_base_dir = path.substr(0, uint(slash));
 	}
+	load_settings();
 	show_window("easy talker");
 	wait(50);
 	parse_file(path);
@@ -2872,6 +2959,12 @@ void main() {
 		}
 		for (uint i = 0; i < lines.length(); i++)
 			et_out(lines[i], i == 0);
+		et_wait_for_speech();
+		exit();
+	}
+	if (g_root.length() == 0 and g_def_order.length() > 0) {
+		// Nothing to run: this file is a library of commands.
+		et_out(library_message(path), true);
 		et_wait_for_speech();
 		exit();
 	}

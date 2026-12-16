@@ -1,3 +1,4 @@
+note Library: this file only defines commands. menu_game.talk uses it.
 note A menu helper you can include in any game.
 
 to show main menu

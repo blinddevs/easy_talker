@@ -65,6 +65,21 @@ Add the word twice and they type it twice, and it says so if the two
 are different. ask for a number keeps asking until they type a number.
 
 
+HOW TYPING SOUNDS
+
+When your game asks a question, every letter you type is spoken as it
+lands, backspace says what it removed, and Enter reads the whole line
+back before the game uses it. That way you never type blind.
+
+If you would rather type silently, open easy_talker-settings.txt next
+to easy_talker.exe and change the line to:
+
+  echo typing = off
+
+Save it and run your game again. You can also add --no-echo after the
+program name for one run.
+
+
 PART 4. CHOICES WITH IF
 
   if score is more than 10

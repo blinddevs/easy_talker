@@ -1,0 +1,6 @@
+// easy talker settings. Change a line, save the file, and run again.
+
+// echo typing = on says every letter as you type an answer, says what
+// backspace removed, and reads the whole line back when you press Enter.
+// Set it to off if you would rather type silently.
+echo typing = on
