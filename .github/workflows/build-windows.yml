@@ -1,0 +1,50 @@
+name: build windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build the Windows package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get and install NVGT quietly
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.exe" -OutFile nvgt_setup.exe
+          $p = Start-Process -FilePath (Resolve-Path .\nvgt_setup.exe).Path -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru
+          if (-not $p.WaitForExit(180000)) { throw "installer did not finish" }
+          Write-Host "installer exit $($p.ExitCode)"
+
+      - name: Compile the runner
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "C:\nvgt\nvgt.exe" -ArgumentList @("-q","-c","easy_talker.nvgt") -WorkingDirectory (Get-Location).Path -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw "compile timed out" }
+          if (-not (Test-Path easy_talker.zip)) { throw "no package produced" }
+          Expand-Archive -Path easy_talker.zip -DestinationPath . -Force
+          if (-not (Test-Path easy_talker.exe)) { throw "no exe inside the package" }
+          Get-Item easy_talker.exe | Select-Object Name, Length
+
+      - name: Assemble the download
+        shell: pwsh
+        run: |
+          $name = "easy_talker-1.0-windows"
+          New-Item -ItemType Directory -Force -Path $name | Out-Null
+          Copy-Item easy_talker.exe $name
+          Copy-Item README-FIRST.txt, README.txt, tutorial.txt, language.txt, playing_online.txt, LICENSE.txt, CHANGELOG.txt $name
+          Copy-Item docs $name\docs -Recurse
+          Copy-Item examples $name\examples -Recurse
+          Remove-Item "$name\examples\best.txt" -ErrorAction SilentlyContinue
+          Compress-Archive -Path $name -DestinationPath "$name.zip" -CompressionLevel Optimal
+          Get-Item "$name.zip" | Select-Object Name, Length
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: easy_talker-1.0-windows
+          path: easy_talker-1.0-windows.zip
+          if-no-files-found: error

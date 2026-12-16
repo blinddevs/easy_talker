@@ -1,4 +1,4 @@
-// easy talker runner in NVGT, version 0.5.
+// easy talker runner in NVGT, version 1.0.
 // Runs .talk programs: plain English sentences, one action per line,
 // groups end with "done". Made for blind beginners building audio games.
 // Usage: easy_talker.exe game.talk   or   easy_talker.exe --check game.talk

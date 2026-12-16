@@ -1,6 +1,6 @@
-THE EASY TALKER WORD LIST, version 0.1
+THE EASY TALKER WORD LIST, version 1.0
 
-This is the frozen list for version 0.1. Every word in it works
+This is the frozen list for version 1.0. Every word in it works
 today. Words marked PLANNED are agreed in the design but not built
 yet.
 

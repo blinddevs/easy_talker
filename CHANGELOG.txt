@@ -1,4 +1,27 @@
-## v0.19
+## v1.0 - 2026-12-16
+
+- Version 1.0. The word list in language.txt is frozen from here: new
+  words can be added, but no word changes meaning or spelling again.
+- First run gives a working game. Opening the runner with no file writes
+  first_game.talk next to itself, reads it out, and runs it when Enter is
+  pressed. Every step is guarded: if the file cannot be written or read
+  back, it falls back silently to the plain question, so a beginner never
+  lands in a half-built window.
+- --words lists every word easy talker knows, each with one example line.
+- examples/tiny holds six complete programs of one to four lines, small
+  enough to break on purpose and put right again.
+- Error messages now say what to type next, not only what is wrong.
+- The Python runner is documented as what it is: the reference
+  implementation and the test harness, not a way to play. A language
+  change has to land in both runners in the same commit.
+- Tests: check_all.sh now covers examples/tiny; check_read.sh says plainly
+  when it cannot compare instead of passing silently; check_all.sh and
+  check_errors.sh run whichever runners are installed and fail if none is;
+  GitHub Actions runs the checks on every push.
+- Housekeeping: a .gitignore, and the built easy_talker.tar.gz is no
+  longer kept in the repository. Builds come from Releases.
+
+## v0.19 - 2026-12-15
 
 - Password box: ask for a password "..." and keep the answer as name.
   Nothing is spoken or shown as it is typed. Add twice and it asks a

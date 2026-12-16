@@ -1,0 +1,46 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  nvgt:
+    name: both runners, with NVGT
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get NVGT
+        run: |
+          curl -sSL -o nvgt.tar.gz https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.tar.gz
+          mkdir -p nv && tar xzf nvgt.tar.gz -C nv
+
+      - name: Every example must pass on both runners
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: NVGT=$PWD/nv/nvgt sh tests/check_all.sh
+
+      - name: Every broken script must be caught on both runners
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: NVGT=$PWD/nv/nvgt sh tests/check_errors.sh
+
+      - name: The two runners must read every example the same way
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: NVGT=$PWD/nv/nvgt sh tests/check_read.sh
+
+  python-only:
+    name: Python runner alone, for contributors without NVGT
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Every example must pass
+        run: sh tests/check_all.sh
+      - name: Every broken script must be caught
+        run: sh tests/check_errors.sh
