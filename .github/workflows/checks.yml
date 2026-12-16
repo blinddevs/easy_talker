@@ -37,6 +37,11 @@ jobs:
           LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
         run: NVGT=$PWD/nv/nvgt sh tests/check_run.sh
 
+      - name: Every way out of a program must wait for the voice
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: NVGT=$PWD/nv/nvgt sh tests/check_speech_wait.sh
+
   python-only:
     name: Python runner alone, for contributors without NVGT
     runs-on: ubuntu-latest

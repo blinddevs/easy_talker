@@ -1722,7 +1722,7 @@ void fail(int line, const string&in msg) {
 	if (g_flow == FLOW_ERROR) return;
 	g_flow = FLOW_ERROR;
 	g_error = "Line " + line + ": " + msg;
-	et_out(g_error, true);
+	et_error(g_error, true);
 }
 
 void pump() {
@@ -2539,6 +2539,49 @@ void et_out(const string&in text, bool interrupt = true) {
 	speak(text, interrupt);
 }
 
+// ---------- the voice, and dialogs for mistakes ----------
+// A program that only says something used to exit while the voice was still
+// talking, so the last line was cut off. Everything that ends the program
+// now waits for the voice itself, not for a guessed number of seconds.
+bool et_speech_busy() {
+	if (!use_sr or !screen_reader_has_speech()) return tts.speaking;
+	return screen_reader_is_speaking();
+}
+
+void et_log_only(const string&in text) {
+	if (g_log_file != "")
+		file_put_contents(g_log_file, text + "\r\n", true);
+}
+
+// Waits until the voice has finished. Two minutes is the cap: a stuck voice
+// then says so in the log and the program goes on rather than hanging.
+void et_wait_for_speech() {
+	uint64 start = ticks();
+	while (et_speech_busy() and ticks() - start < 120000)
+		sleep(50);
+	if (et_speech_busy())
+		et_log_only("The voice was still talking after two minutes, so easy talker stopped waiting for it.");
+	et_log_only("The voice has finished.");
+}
+
+// A mistake is spoken and, when a person is watching, also shown in a dialog
+// so it stays on screen to be read again. When --log is given the program is
+// being driven by a script or the checks, so no dialog is opened.
+void et_error(const string&in text, bool interrupt = true) {
+	et_out(text, interrupt);
+	if (g_log_file == "") alert("easy talker", text);
+}
+
+void et_show_errors(const string&in heading, array<string>@ lines) {
+	et_out(heading, true);
+	string all = heading;
+	for (uint i = 0; i < lines.length(); i++) {
+		et_out(lines[i], false);
+		all += "\r\n" + lines[i];
+	}
+	if (g_log_file == "") alert("easy talker", all);
+}
+
 // ---------- read aloud mode ----------
 
 void describe(array<et_node@>@ body, array<string>@ out_lines, int indent) {
@@ -2799,14 +2842,12 @@ void main() {
 				et_out(g_errors[i], false);
 		} else
 			et_out("All good. I found no mistakes.", true);
-		wait(2000);
+		et_wait_for_speech();
 		exit();
 	}
 	if (g_errors.length() > 0) {
-		et_out("I can't run this yet. Fix these first:", true);
-		for (uint i = 0; i < g_errors.length(); i++)
-			et_out(g_errors[i], false);
-		wait(4000);
+		et_show_errors("I can't run this yet. Fix these first:", g_errors);
+		et_wait_for_speech();
 		exit();
 	}
 	if (read_aloud) {
@@ -2821,12 +2862,12 @@ void main() {
 		}
 		for (uint i = 0; i < lines.length(); i++)
 			et_out(lines[i], i == 0);
-		wait(uint64(lines.length()) * 400 + 2000);
+		et_wait_for_speech();
 		exit();
 	}
 	et_run_body(g_root);
 	if (g_flow == FLOW_ERROR)
-		wait(4000);
+		et_wait_for_speech();
 	stop_all_sounds();
 	if (g_flow != FLOW_ERROR) {
 		if (g_is_server and g_net_active)
@@ -2837,5 +2878,6 @@ void main() {
 	if (g_net_active)
 		g_net.destroy();
 	stop_all_sounds();
+	et_wait_for_speech();
 	exit();
 }
