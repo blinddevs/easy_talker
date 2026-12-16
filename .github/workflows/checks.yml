@@ -1,0 +1,97 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows-nvgt:
+    name: NVGT runner alone, unattended, on Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get NVGT
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.exe" -OutFile nvgt.exe
+          Get-Item nvgt.exe | Select-Object Name, Length
+
+      - name: Check every example with the NVGT runner
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path .\nvgt.exe).Path
+          $fail = 0
+          Get-ChildItem examples\*.talk, examples\tiny\*.talk | ForEach-Object {
+            $log = Join-Path $env:TEMP "log.txt"
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath $exe -ArgumentList @("easy_talker.nvgt","--",$_.FullName,"--check","--log",$log) -Wait -PassThru -NoNewWindow
+            $first = if (Test-Path $log) { (Get-Content $log -TotalCount 1) } else { "NO LOG (exit $($p.ExitCode))" }
+            if ($first -notlike "All good.*") { Write-Host "FAIL $($_.Name): $first"; $fail = 1 }
+          }
+          if ($fail -ne 0) { exit 1 }
+          Write-Host "All examples pass on the NVGT runner."
+
+      - name: Check that broken scripts are caught
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path .\nvgt.exe).Path
+          $fail = 0
+          Get-ChildItem tests\errors\*.talk | ForEach-Object {
+            $log = Join-Path $env:TEMP "log.txt"
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath $exe -ArgumentList @("easy_talker.nvgt","--",$_.FullName,"--check","--log",$log) -Wait -PassThru -NoNewWindow
+            $first = if (Test-Path $log) { (Get-Content $log -TotalCount 1) } else { "NO LOG (exit $($p.ExitCode))" }
+            if ($first -notlike "I found*") { Write-Host "FAIL $($_.Name): $first"; $fail = 1 }
+          }
+          if ($fail -ne 0) { exit 1 }
+          Write-Host "All broken scripts are caught on the NVGT runner."
+
+  linux-nvgt:
+    name: NVGT runner alone, unattended, on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get NVGT
+        run: |
+          curl -sSL -o nvgt.tar.gz https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.tar.gz
+          mkdir -p nv && tar xzf nvgt.tar.gz -C nv
+
+      - name: Check every example with the NVGT runner
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: |
+          fail=0
+          for f in examples/*.talk examples/tiny/*.talk; do
+            log=$(mktemp)
+            timeout 120 ./nv/nvgt -q easy_talker.nvgt -- "$f" --check --log "$log" >/dev/null 2>&1
+            out=$(head -1 "$log")
+            case "$out" in
+              "All good."*) ;;
+              *) echo "FAIL $f: ${out:-NO LOG}"; fail=1 ;;
+            esac
+            rm -f "$log"
+          done
+          [ "$fail" = 0 ] && echo "All examples pass on the NVGT runner."
+          exit $fail
+
+      - name: Check that broken scripts are caught
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/nv/lib
+        run: |
+          fail=0
+          for f in tests/errors/*.talk; do
+            log=$(mktemp)
+            timeout 120 ./nv/nvgt -q easy_talker.nvgt -- "$f" --check --log "$log" >/dev/null 2>&1
+            out=$(head -1 "$log")
+            case "$out" in
+              "I found"*) ;;
+              *) echo "FAIL $f: ${out:-NO LOG}"; fail=1 ;;
+            esac
+            rm -f "$log"
+          done
+          [ "$fail" = 0 ] && echo "All broken scripts are caught on the NVGT runner."
+          exit $fail
