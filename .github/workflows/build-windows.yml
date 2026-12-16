@@ -1,0 +1,40 @@
+name: build windows
+
+on:
+  push:
+    branches: [ ci-nvgt-probe ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: compile easy_talker.nvgt into a Windows program
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get NVGT
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/samtupy/nvgt/releases/download/latest/nvgt_0.90.0_dev.exe" -OutFile nvgt.exe
+          Get-Item nvgt.exe | Select-Object Name, Length
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path .\nvgt.exe).Path
+          $p = Start-Process -FilePath $exe -ArgumentList @("-q","-c","easy_talker.nvgt") -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(600000)) {
+            Write-Host "COMPILE TIMEOUT after 10 minutes"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            exit 1
+          }
+          Write-Host "exit code $($p.ExitCode)"
+          Get-ChildItem | Select-Object Name, Length
+
+      - name: Upload the built package
+        uses: actions/upload-artifact@v4
+        with:
+          name: easy_talker-windows
+          path: easy_talker.tar.gz
+          if-no-files-found: error
