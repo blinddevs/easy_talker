@@ -12,8 +12,8 @@ to balance. Everything is meant to be heard.
 HOW TO START
 
 1. Unzip this whole folder somewhere you can find it, for example
-   your Desktop. Unzip all of it, not only the exe: easy_talker.exe
-   needs the lib folder that sits beside it.
+   your Desktop. Unzip all of it, not only the exe, so the guides and
+   the examples stay together with the program.
 
 2. Have NVDA running if you can. If no screen reader is running it
    falls back to SAPI, so it still talks.
@@ -76,7 +76,7 @@ to know. A speech log makes a report much easier to act on.
 THE FILES
 
 easy_talker.exe   the runner, this is the program
-lib               what the runner needs, keep it beside the exe
+README-FIRST.txt  this short first look
 tutorial.txt      the beginner course, seventeen parts
 language.txt      every word, with examples
 playing_online.txt  how two people play together over a network
