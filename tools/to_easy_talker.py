@@ -176,6 +176,8 @@ class Converter:
         self.loops = []        # stack of loop kinds for repeat/while
         self.block_stack = []  # per open brace: [wrote no group, command name]
         self.def_stack = []    # commands we are inside, for self-call checks
+        self.refused_if = 0    # an if was refused: its else goes too
+        self.skip_else = False # the else on the way belongs to a refused if
         self.skipped_defs = set()  # commands that were not written
         self.skipping = 0      # inside a block we are not converting at all
         self.defined = set()   # commands this file defines
@@ -357,7 +359,10 @@ def convert_nvgt(text, conv):
                 silent, name = conv.block_stack.pop()
                 if name is not None and conv.def_stack:
                     conv.def_stack.pop()
-                if next_is_else and not silent:
+                if next_is_else and conv.refused_if > 0:
+                    conv.refused_if -= 1
+                    conv.skip_else = True
+                elif next_is_else and not silent:
                     if conv.indent > 0:
                         conv.indent -= 1
                 elif not silent:
@@ -418,6 +423,7 @@ def handle_nvgt_block(stmt, line_no, conv):
                       "this asks %s, which easy talker has no word for, so "
                       "the if and its lines were not written" % bad)
             conv.skipping = 1
+            conv.refused_if += 1
             return
         conv.emit("if " + talk_text(m.group(1)))
         conv.indent += 1
@@ -441,6 +447,10 @@ def handle_nvgt_block(stmt, line_no, conv):
         conv.emit("repeat %s times" % talk_text(m.group(2)))
         conv.indent += 1
         conv.block_stack.append([False, None])
+        return
+    if conv.skip_else:
+        conv.skip_else = False
+        conv.skipping = 1
         return
     m = re.match(r"^else\s+if\s*\((.*)\)$", s)
     if m:
@@ -608,6 +618,9 @@ def handle_nvgt_statement(stmt, line_no, conv, next_is_else=False):
             return
         m = re.match(r"^else\s+(.+)$", s)
         if m:
+            if conv.skip_else:
+                conv.skip_else = False
+                return
             conv.emit("otherwise")
             conv.indent += 1
             handle_nvgt_statement(m.group(1), line_no, conv)
