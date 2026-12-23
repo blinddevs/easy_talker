@@ -99,6 +99,7 @@ def talk_text(expr):
     e = re.sub(r"\s*-\s*", " minus ", e)
     e = re.sub(r"\s*\*\s*", " times ", e)
     e = re.sub(r"\s*/\s*", " divided by ", e)
+    e = re.sub(r"\b(\w+)\s*\.\s*(?:length|size)\s*\(\s*\)", r"the count of \1", e)
     e = re.sub(r"\s+", " ", e).strip()
     return e
 
@@ -119,6 +120,7 @@ class Converter:
         self.loops = []        # stack of loop kinds for repeat/while
         self.silent_blocks = 0 # blocks whose opening line writes nothing
         self.skipped_defs = set()  # commands that were not written
+        self.skipping = 0      # inside a block we are not converting at all
 
     # ----- reporting
     def skip(self, line_no, source, reason):
@@ -223,6 +225,16 @@ def scan_nvgt_line(line, line_no, conv):
             depth += 1
         elif ch == ")":
             depth = max(0, depth - 1)
+        if depth == 0 and ch == "{" and conv.skipping:
+            conv.skipping += 1
+            stmt = ""
+            i += 1
+            continue
+        if depth == 0 and ch == "}" and conv.skipping:
+            conv.skipping -= 1
+            stmt = ""
+            i += 1
+            continue
         if depth == 0 and ch == "}":
             # a closing brace: the block ends, unless else continues it
             rest = line[i + 1:].strip()
@@ -268,12 +280,28 @@ def scan_nvgt_line(line, line_no, conv):
 
 def handle_nvgt_block(stmt, line_no, conv):
     s = stmt.strip()
+    if conv.skipping:
+        conv.skipping += 1
+        return
+    m = re.match(r"^class\s+(\w+)", s)
+    if m:
+        conv.skip(line_no, s + " {",
+                  "easy talker has no classes, so this class and everything in "
+                  "it were not converted")
+        conv.skipping = 1
+        return
     if re.match(r"^void\s+main\s*\(\s*\)$", s):
         conv.silent_blocks += 1     # the program body is the program
         return
     m = re.match(r"^(?:void|bool|int|string|double|float)\s+(\w+)\s*\((.*)\)$", s)
     if m:
         args = m.group(2).strip()
+        pieces = [a for a in split_quoted(args) if a]
+        if len(pieces) == 1:
+            hole = pieces[0].split()[-1]
+            conv.emit("to %s %s" % (m.group(1), hole))
+            conv.indent += 1
+            return
         if args:
             conv.skipped_defs.add(m.group(1))
             conv.skip(line_no, s + " {",
@@ -308,6 +336,11 @@ def handle_nvgt_block(stmt, line_no, conv):
         conv.emit("otherwise")
         conv.indent += 1
         return
+    if s == "" or s == "{":
+        # a bare block: keep its lines, open nothing of its own
+        conv.indent += 1
+        conv.silent_blocks += 1
+        return
     conv.skip(line_no, s + " {",
               "this block has no easy talker shape in the converter's rules")
     conv.indent += 1
@@ -317,9 +350,45 @@ def handle_nvgt_statement(stmt, line_no, conv):
     s = stmt.strip().rstrip(";").strip()
     if not s:
         return
+    if conv.skipping:
+        return
+    if s == "else":
+        conv.emit("otherwise")
+        conv.indent += 1
+        return
+    m = re.match(r"^(sound@|dictionary@|timer|character@|array<[^>]*>@|string\[\]@?)\s+\w+$", s)
+    if m:
+        raise Skipped("this declares an object or a list, and easy talker has "
+                      "no objects; a list is made with a list of ...")
     try:
         if conv.common(s, line_no, stmt):
             return
+        m = re.match(r"^(\w+)\+\+$", s)
+        if m:
+            conv.emit("add 1 to " + m.group(1))
+            return
+        m = re.match(r"^(\w+)--$", s)
+        if m:
+            conv.emit("take 1 from " + m.group(1))
+            return
+        m = re.match(r"^(\w+)\s*\+=?\s*(.+)$", s) if "+=" in s else None
+        if m:
+            conv.emit("add %s to %s" % (talk_text(m.group(2)), m.group(1)))
+            return
+        m = re.match(r"^(\w+)\s*-=\s*(.+)$", s)
+        if m:
+            conv.emit("take %s from %s" % (talk_text(m.group(2)), m.group(1)))
+            return
+        m = re.match(r"^(\w+)\s+(\w+)$", s)
+        if m and m.group(1) not in ("set", "say", "add", "play", "wait",
+                                    "sound", "timer", "dictionary", "if",
+                                    "else", "while", "for", "return", "to"):
+            raise Skipped("this declares a %s, and easy talker has no such "
+                          "type" % m.group(1))
+        m = re.match(r"^(\w+)\s*\.\s*load\s*\((?!\s*\")", s)
+        if m:
+            raise Skipped("the sound file is built from parts, so the "
+                          "converter cannot know which file it is")
         m = re.match(r"^(?:string|int|uint|double|float|bool)\s+(\w+)\s*=\s*(.+)$", s)
         if m:
             conv.emit("set %s to %s" % (m.group(1), talk_text(m.group(2))))
@@ -350,6 +419,72 @@ def handle_nvgt_statement(stmt, line_no, conv):
             raise Skipped("reading a line on its own has no easy talker "
                           "shape; write ask \"...\" and keep the answer as a "
                           "name")
+        # a function header on its own line, with the brace on the next one
+        m = re.match(r"^(?:void|bool|int|string|double|float)\s+(\w+)\s*\((.*)\)$", s)
+        if m:
+            handle_nvgt_block(s, line_no, conv)
+            return
+        # declarations with no value yet
+        m = re.match(r"^(int|uint|int64|uint64|double|float|bool|string)\s+(\w+)$", s)
+        if m:
+            typ, name = m.group(1), m.group(2)
+            conv.emit("set %s to %s" % (name, '""' if typ == "string" else
+                                        ("no" if typ == "bool" else "0")))
+            return
+        m = re.match(r"^const\s+\w+\s+(\w+)\s*=\s*(.+)$", s)
+        if m:
+            conv.emit("set %s to %s" % (m.group(1), talk_text(m.group(2))))
+            return
+        if s == "continue":
+            conv.emit("skip")
+            return
+        if s == "break":
+            conv.emit("stop")
+            return
+        m = re.match(r"^#include\s+(.+)$", s)
+        if m:
+            conv.emit("include " + m.group(1).strip())
+            return
+        if s.startswith("#"):
+            raise Skipped("a preprocessor line has no easy talker shape")
+        m = re.match(r"^@?(\w+)\s*=\s*(.+)$", s)
+        if m:
+            conv.emit("set %s to %s" % (m.group(1), talk_text(m.group(2))))
+            return
+        m = re.match(r"^case\s+(.+):$", s)
+        if m:
+            raise Skipped("easy talker has no switch; write if and otherwise "
+                          "for each case")
+        # one line if / else / while with the body on the same line
+        m = re.match(r"^if\s*\((.+)\)\s+(.+)$", s)
+        if m:
+            conv.emit("if " + talk_text(m.group(1)))
+            conv.indent += 1
+            handle_nvgt_statement(m.group(2), line_no, conv)
+            conv.done()
+            return
+        m = re.match(r"^else\s+(.+)$", s)
+        if m:
+            conv.emit("otherwise")
+            conv.indent += 1
+            handle_nvgt_statement(m.group(1), line_no, conv)
+            conv.done()
+            return
+        m = re.match(r"^while\s*\((.+)\)\s+(.+)$", s)
+        if m:
+            conv.emit("keep going while " + talk_text(m.group(1)))
+            conv.indent += 1
+            handle_nvgt_statement(m.group(2), line_no, conv)
+            conv.done()
+            return
+        m = re.match(r"^(\w+)\s*\.\s*insert_last\s*\((.*)\)$", s)
+        if m:
+            conv.emit("add %s to %s" % (talk_text(m.group(2)), m.group(1)))
+            return
+        m = re.match(r"^(\w+)\s*\.\s*(resize|remove_at|remove_last|sort|delete_at)\s*\((.*)\)$", s)
+        if m:
+            raise Skipped("easy talker's lists have no %s; a list is made with "
+                          "a list of ... and changed with add" % m.group(2))
         m = re.match(r"^(\w+)\s*\.\s*speak\s*\((.*)\)$", s)
         if m:
             args = split_quoted(m.group(2))
