@@ -118,9 +118,10 @@ class Converter:
         self.sounds = {}       # variable -> file
         self.indent = 0
         self.loops = []        # stack of loop kinds for repeat/while
-        self.silent_blocks = 0 # blocks whose opening line writes nothing
+        self.block_stack = []  # one entry per open brace: True if it wrote no group
         self.skipped_defs = set()  # commands that were not written
         self.skipping = 0      # inside a block we are not converting at all
+        self.defined = set()   # commands this file defines
 
     # ----- reporting
     def skip(self, line_no, source, reason):
@@ -172,6 +173,8 @@ class Converter:
         lines.append("Converted %d line%s from %s."
                      % (len(self.out), "" if len(self.out) == 1 else "s",
                         os.path.basename(self.path)))
+        if not self.out:
+            lines.append("Nothing was converted, so the .talk file is empty.")
         if self.skipped:
             lines.append("Skipped %d line%s, each one named below."
                          % (len(self.skipped),
@@ -181,6 +184,19 @@ class Converter:
         else:
             lines.append("Nothing was skipped.")
         return lines
+
+
+KNOWN_CALLS = {"random", "ticks", "str", "int"}
+
+
+def unknown_call(expr, conv):
+    """The first function an expression calls that easy talker cannot know."""
+    for m in re.finditer(r"(\w+)\s*\(", expr):
+        name = m.group(1)
+        if name in conv.defined or name in KNOWN_CALLS:
+            continue
+        return name
+    return None
 
 
 def num(text):
@@ -202,12 +218,37 @@ def convert_nvgt(text, conv):
         line = raw.strip()
         if not line:
             continue
-        scan_nvgt_line(line, i, conv)
+        nxt = ""
+        for j in range(i, len(lines)):
+            if lines[j].strip():
+                nxt = lines[j].strip()
+                break
+        scan_nvgt_line(line, i, conv, nxt.startswith("else"))
 
 
-def scan_nvgt_line(line, line_no, conv):
+def scan_nvgt_line(line, line_no, conv, next_else=False):
     """Walk one line, cutting statements at ; { and } that sit outside
     brackets, so a for header with semicolons in it stays one statement."""
+    # if (cond) something; else { something else; }  - all on one line
+    m = re.match(r"^if\s*\((.+)\)\s*(.+?);\s*else\s*\{(.*)\}\s*$", line)
+    if m and not conv.skipping:
+        bad = unknown_call(m.group(1), conv)
+        if bad:
+            conv.skip(line_no, line,
+                      "this asks %s, which easy talker has no word for" % bad)
+            return
+        conv.emit("if " + talk_text(m.group(1)))
+        conv.indent += 1
+        handle_nvgt_statement(m.group(2), line_no, conv)
+        conv.indent -= 1
+        conv.emit("otherwise")
+        conv.indent += 1
+        for part in m.group(3).split(";"):
+            if part.strip():
+                handle_nvgt_statement(part, line_no, conv)
+        conv.indent -= 1
+        conv.emit("done")
+        return
     stmt = ""
     depth = 0
     i = 0
@@ -239,8 +280,11 @@ def scan_nvgt_line(line, line_no, conv):
             # a closing brace: the block ends, unless else continues it
             rest = line[i + 1:].strip()
             if rest.startswith("else"):
+                if conv.block_stack:
+                    conv.block_stack.pop()   # the if closes without a done
                 if conv.indent > 0:
                     conv.indent -= 1     # otherwise sits at the if's own level
+                conv.block_stack.append(False)
                 m = re.match(r"^else\s+if\s*\((.*)\)\s*\{?\s*$", rest)
                 if m:
                     conv.emit("otherwise if " + talk_text(m.group(1)))
@@ -258,10 +302,16 @@ def scan_nvgt_line(line, line_no, conv):
                 line = rest
                 stmt = ""
                 continue
-            if conv.silent_blocks > 0:
-                conv.silent_blocks -= 1
-            else:
-                conv.done()
+            if conv.skipping:
+                conv.skipping -= 1
+            elif conv.block_stack:
+                silent = conv.block_stack.pop()
+                if next_else and not silent:
+                    # the else on the next line continues this if: no done yet
+                    if conv.indent > 0:
+                        conv.indent -= 1
+                elif not silent:
+                    conv.done()
             i += 1
             stmt = ""
             continue
@@ -291,7 +341,7 @@ def handle_nvgt_block(stmt, line_no, conv):
         conv.skipping = 1
         return
     if re.match(r"^void\s+main\s*\(\s*\)$", s):
-        conv.silent_blocks += 1     # the program body is the program
+        conv.block_stack.append(True)   # the program body is the program
         return
     m = re.match(r"^(?:void|bool|int|string|double|float)\s+(\w+)\s*\((.*)\)$", s)
     if m:
@@ -299,51 +349,72 @@ def handle_nvgt_block(stmt, line_no, conv):
         pieces = [a for a in split_quoted(args) if a]
         if len(pieces) == 1:
             hole = pieces[0].split()[-1]
+            conv.defined.add(m.group(1))
             conv.emit("to %s %s" % (m.group(1), hole))
             conv.indent += 1
+            conv.block_stack.append(False)
             return
         if args:
             conv.skipped_defs.add(m.group(1))
             conv.skip(line_no, s + " {",
                       "easy talker's own commands take no named arguments yet, "
                       "so this command and its body were not written")
-            conv.indent += 1
+            conv.skipping = 1     # and its body, which has nothing to attach to
             return
+        conv.defined.add(m.group(1))
         conv.emit("to " + m.group(1))
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     m = re.match(r"^if\s*\((.*)\)$", s)
     if m:
+        bad = unknown_call(m.group(1), conv)
+        if bad:
+            conv.skip(line_no, s + " {",
+                      "this asks %s, which easy talker has no word for, so "
+                      "the if and its lines were not written" % bad)
+            conv.skipping = 1
+            return
         conv.emit("if " + talk_text(m.group(1)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     m = re.match(r"^while\s*\((.*)\)$", s)
     if m:
+        bad = unknown_call(m.group(1), conv)
+        if bad:
+            conv.skip(line_no, s + " {",
+                      "this asks %s, which easy talker has no word for, so "
+                      "the loop and its lines were not written" % bad)
+            conv.skipping = 1
+            return
         conv.emit("keep going while " + talk_text(m.group(1)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     m = re.match(r"^for\s*\(\s*(?:int|uint)\s+(\w+)\s*=\s*0\s*;\s*\1\s*<\s*([^;]+);\s*\1\+\+\s*\)$", s)
     if m:
         conv.emit("repeat %s times" % talk_text(m.group(2)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     m = re.match(r"^else\s+if\s*\((.*)\)$", s)
     if m:
         conv.emit("otherwise if " + talk_text(m.group(1)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     if s == "else":
         conv.emit("otherwise")
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     if s == "" or s == "{":
-        # a bare block: keep its lines, open nothing of its own
-        conv.indent += 1
-        conv.silent_blocks += 1
+        # a bare block belongs to whatever opened it, so it pushes nothing
         return
     conv.skip(line_no, s + " {",
               "this block has no easy talker shape in the converter's rules")
-    conv.indent += 1
+    conv.block_stack.append(True)
 
 
 def handle_nvgt_statement(stmt, line_no, conv):
@@ -355,6 +426,7 @@ def handle_nvgt_statement(stmt, line_no, conv):
     if s == "else":
         conv.emit("otherwise")
         conv.indent += 1
+        conv.block_stack.append(False)
         return
     m = re.match(r"^(sound@|dictionary@|timer|character@|array<[^>]*>@|string\[\]@?)\s+\w+$", s)
     if m:
@@ -379,6 +451,12 @@ def handle_nvgt_statement(stmt, line_no, conv):
         if m:
             conv.emit("take %s from %s" % (talk_text(m.group(2)), m.group(1)))
             return
+        m = re.match(r"^class\s+(\w+)$", s)
+        if m:
+            conv.skip(line_no, s, "easy talker has no classes, so this class "
+                      "and everything in it were not converted")
+            conv.skipping = 1
+            return
         m = re.match(r"^(\w+)\s+(\w+)$", s)
         if m and m.group(1) not in ("set", "say", "add", "play", "wait",
                                     "sound", "timer", "dictionary", "if",
@@ -389,6 +467,19 @@ def handle_nvgt_statement(stmt, line_no, conv):
         if m:
             raise Skipped("the sound file is built from parts, so the "
                           "converter cannot know which file it is")
+        # int a = 0, b = 1;  is one line for several names
+        m = re.match(r"^(?:string|int|uint|double|float|bool)\s+(\w+)\s*=\s*(.+)$", s)
+        if m and "," in m.group(2):
+            parts = split_quoted(m.group(2))
+            conv.emit("set %s to %s" % (m.group(1), talk_text(parts[0])))
+            for extra in parts[1:]:
+                mm = re.match(r"^(\w+)\s*=\s*(.+)$", extra)
+                if mm:
+                    conv.emit("set %s to %s" % (mm.group(1), talk_text(mm.group(2))))
+                else:
+                    conv.skip(line_no, extra, "this part of a shared "
+                              "declaration has no easy talker shape")
+            return
         m = re.match(r"^(?:string|int|uint|double|float|bool)\s+(\w+)\s*=\s*(.+)$", s)
         if m:
             conv.emit("set %s to %s" % (m.group(1), talk_text(m.group(2))))
@@ -441,9 +532,14 @@ def handle_nvgt_statement(stmt, line_no, conv):
         if s == "break":
             conv.emit("stop")
             return
-        m = re.match(r"^#include\s+(.+)$", s)
+        m = re.match(r"^#include\s*(.+)$", s)
         if m:
-            conv.emit("include " + m.group(1).strip())
+            target = m.group(1).strip()
+            if target.lower().endswith(".talk"):
+                conv.emit("include " + target)
+            else:
+                raise Skipped("this pulls in an NVGT include, which easy talker "
+                              "cannot read; the words it needs are built in")
             return
         if s.startswith("#"):
             raise Skipped("a preprocessor line has no easy talker shape")
@@ -458,6 +554,10 @@ def handle_nvgt_statement(stmt, line_no, conv):
         # one line if / else / while with the body on the same line
         m = re.match(r"^if\s*\((.+)\)\s+(.+)$", s)
         if m:
+            bad = unknown_call(m.group(1), conv)
+            if bad:
+                raise Skipped("this asks %s, which easy talker has no word for"
+                              % bad)
             conv.emit("if " + talk_text(m.group(1)))
             conv.indent += 1
             handle_nvgt_statement(m.group(2), line_no, conv)
@@ -500,6 +600,10 @@ def handle_nvgt_statement(stmt, line_no, conv):
         if m:
             if m.group(1) in conv.skipped_defs:
                 raise Skipped("this calls %s, which was not converted" % m.group(1))
+            if m.group(1) not in conv.defined:
+                raise Skipped("this calls %s, which is not a command in this "
+                              "file, so easy talker would not know it"
+                              % m.group(1))
             conv.emit("%s %s" % (m.group(1), talk_text(m.group(2))))
             return
         m = re.match(r"^(\w+)\s*\.\s*(\w+)\s*\((.*)\)$", s)
@@ -570,11 +674,13 @@ def handle_python(code, line_no, conv, stack, indent):
     if m:
         conv.emit("if " + talk_text(m.group(1)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return "if"
     m = re.match(r"^elif\s+(.+)$", body)
     if m:
         conv.emit("otherwise if " + talk_text(m.group(1)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return "if"
     if body == "else":
         conv.emit("otherwise")
@@ -584,11 +690,13 @@ def handle_python(code, line_no, conv, stack, indent):
     if m:
         conv.emit("keep going while " + talk_text(m.group(1)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return "loop"
     m = re.match(r"^for\s+(\w+)\s+in\s+range\s*\(\s*(.+?)\s*\)$", body)
     if m:
         conv.emit("repeat %s times" % talk_text(m.group(2)))
         conv.indent += 1
+        conv.block_stack.append(False)
         return "loop"
     m = re.match(r"^for\s+(\w+)\s+in\s+(.+)$", body)
     if m:
@@ -642,6 +750,10 @@ def handle_python(code, line_no, conv, stack, indent):
     if m:
         if m.group(1) in conv.skipped_defs:
             raise Skipped("this calls %s, which was not converted" % m.group(1))
+        if m.group(1) not in conv.defined:
+            raise Skipped("this calls %s, which is not a command in this "
+                          "file, so easy talker would not know it"
+                          % m.group(1))
         arg = talk_text(m.group(2))
         conv.emit(m.group(1) + ((" " + arg) if arg else ""))
         return None
@@ -655,6 +767,13 @@ def convert(path, out_path=None, write_say=True):
         text = f.read()
     ext = os.path.splitext(path)[1].lower()
     conv = Converter(path)
+    if ext in (".py",):
+        for m in re.finditer(r"(?m)^\s*def\s+(\w+)\s*\(", text):
+            conv.defined.add(m.group(1))
+    elif ext in (".nvgt", ".bgt", ".as", ".txt"):
+        for m in re.finditer(r"(?m)^\s*(?:void|bool|int|uint|double|float|"
+                             r"string)\s+(\w+)\s*\(", text):
+            conv.defined.add(m.group(1))
     if ext in (".py",):
         convert_python(text, conv)
     elif ext in (".nvgt", ".bgt", ".as", ".txt"):
