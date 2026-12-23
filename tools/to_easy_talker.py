@@ -61,13 +61,21 @@ def strip_nvgt_comments(text):
 
 
 def split_quoted(text):
-    """Split on commas that are not inside quotes."""
-    parts, cur, quoted = [], "", False
+    """Split on commas that are not inside quotes or brackets."""
+    parts, cur, quoted, depth = [], "", False, 0
     for ch in text:
         if ch == '"':
             quoted = not quoted
             cur += ch
-        elif ch == "," and not quoted:
+        elif quoted:
+            cur += ch
+        elif ch in "([{":
+            depth += 1
+            cur += ch
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            cur += ch
+        elif ch == "," and depth == 0:
             parts.append(cur)
             cur = ""
         else:
@@ -76,9 +84,39 @@ def split_quoted(text):
     return [p.strip() for p in parts if p.strip() != ""]
 
 
-def talk_text(expr):
-    """An NVGT/Python expression as easy talker words."""
-    e = expr.strip().rstrip(";").strip()
+def matching_paren(text, start):
+    """Index of the ) that closes the ( at start, or -1."""
+    depth = 0
+    quoted = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if ch == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def split_cond(text, keyword):
+    """if (cond) rest  ->  (cond, rest), following nested brackets."""
+    body = text[len(keyword):].lstrip()
+    if not body.startswith("("):
+        return None
+    close = matching_paren(body, 0)
+    if close < 0:
+        return None
+    return body[1:close], body[close + 1:].strip()
+
+
+def _ops(text, has_quote):
+    """Operator words, applied only outside quotes."""
+    e = text
     e = re.sub(r"\btrue\b", "yes", e)
     e = re.sub(r"\bfalse\b", "no", e)
     e = re.sub(r"&&", " and ", e)
@@ -92,16 +130,34 @@ def talk_text(expr):
     e = re.sub(r"(?<![<>=])>(?!=)", " is more than ", e)
     e = re.sub(r"(?<![<>=])<", " is less than ", e)
     e = re.sub(r"!", " not ", e)
-    if '"' in e or "'" in e:
+    if has_quote:
         e = re.sub(r"\s*\+\s*", " and ", e)      # "Score: " + score
     else:
         e = re.sub(r"\s*\+\s*", " plus ", e)
     e = re.sub(r"\s*-\s*", " minus ", e)
     e = re.sub(r"\s*\*\s*", " times ", e)
     e = re.sub(r"\s*/\s*", " divided by ", e)
-    e = re.sub(r"\b(\w+)\s*\.\s*(?:length|size)\s*\(\s*\)", r"the count of \1", e)
-    e = re.sub(r"\s+", " ", e).strip()
     return e
+
+
+def talk_text(expr):
+    """An NVGT/Python expression as easy talker words.
+
+    Quoted text is left exactly as it is: a ! or a + inside someone's own
+    words is punctuation, not an operator.
+    """
+    e = expr.strip().rstrip(";").strip()
+    pieces = re.split(r'("(?:[^"]|"")*")', e)
+    has_quote = any(p.startswith('"') for p in pieces)
+    out = ""
+    for p in pieces:
+        if p.startswith('"'):
+            out += p
+        else:
+            out += _ops(p, has_quote)
+    out = re.sub(r"\b(\w+)\s*\.\s*(?:length|size)\s*\(\s*\)", r"the count of \1", out)
+    out = re.sub(r"\s+", " ", out).strip()
+    return out
 
 
 def say_line(arg):
@@ -118,7 +174,8 @@ class Converter:
         self.sounds = {}       # variable -> file
         self.indent = 0
         self.loops = []        # stack of loop kinds for repeat/while
-        self.block_stack = []  # one entry per open brace: True if it wrote no group
+        self.block_stack = []  # per open brace: [wrote no group, command name]
+        self.def_stack = []    # commands we are inside, for self-call checks
         self.skipped_defs = set()  # commands that were not written
         self.skipping = 0      # inside a block we are not converting at all
         self.defined = set()   # commands this file defines
@@ -212,120 +269,99 @@ def num(text):
 
 # ---------------------------------------------------------------- NVGT / BGT
 
-def convert_nvgt(text, conv):
-    lines = strip_nvgt_comments(text)
-    for i, raw in enumerate(lines, start=1):
-        line = raw.strip()
-        if not line:
-            continue
-        nxt = ""
-        for j in range(i, len(lines)):
-            if lines[j].strip():
-                nxt = lines[j].strip()
-                break
-        scan_nvgt_line(line, i, conv, nxt.startswith("else"))
+def nvgt_events(text):
+    """Cut an NVGT script into statements and braces, over the whole file.
 
-
-def scan_nvgt_line(line, line_no, conv, next_else=False):
-    """Walk one line, cutting statements at ; { and } that sit outside
-    brackets, so a for header with semicolons in it stays one statement."""
-    # if (cond) something; else { something else; }  - all on one line
-    m = re.match(r"^if\s*\((.+)\)\s*(.+?);\s*else\s*\{(.*)\}\s*$", line)
-    if m and not conv.skipping:
-        bad = unknown_call(m.group(1), conv)
-        if bad:
-            conv.skip(line_no, line,
-                      "this asks %s, which easy talker has no word for" % bad)
-            return
-        conv.emit("if " + talk_text(m.group(1)))
-        conv.indent += 1
-        handle_nvgt_statement(m.group(2), line_no, conv)
-        conv.indent -= 1
-        conv.emit("otherwise")
-        conv.indent += 1
-        for part in m.group(3).split(";"):
-            if part.strip():
-                handle_nvgt_statement(part, line_no, conv)
-        conv.indent -= 1
-        conv.emit("done")
-        return
-    stmt = ""
-    depth = 0
+    One line can hold a whole nested if and else, and a statement can run
+    across lines, so the cut has to follow quotes and brackets rather than
+    lines. Yields (kind, text, line) with kind stmt, open, bare_open or close.
+    """
     i = 0
-    while i < len(line):
-        ch = line[i]
+    line = 1
+    buf = ""
+    in_quote = False
+    depth = 0
+    while i < len(text):
+        ch = text[i]
         if ch == '"':
-            j = line.find('"', i + 1)
-            if j == -1:
-                stmt += line[i:]
-                break
-            stmt += line[i:j + 1]
-            i = j + 1
-            continue
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth = max(0, depth - 1)
-        if depth == 0 and ch == "{" and conv.skipping:
-            conv.skipping += 1
-            stmt = ""
+            in_quote = not in_quote
+            buf += ch
             i += 1
             continue
-        if depth == 0 and ch == "}" and conv.skipping:
-            conv.skipping -= 1
-            stmt = ""
+        if in_quote:
+            if ch == "\n":
+                line += 1
+                buf += " "
+            else:
+                buf += ch
+            i += 1
+            continue
+        if ch == "\n":
+            line += 1
+            buf += " "
+            i += 1
+            continue
+        if ch in "([":
+            depth += 1
+            buf += ch
+            i += 1
+            continue
+        if ch in ")]":
+            depth = max(0, depth - 1)
+            buf += ch
+            i += 1
+            continue
+        if depth == 0 and ch == ";":
+            if buf.strip():
+                yield ("stmt", buf.strip(), line)
+            buf = ""
+            i += 1
+            continue
+        if depth == 0 and ch == "{":
+            if buf.strip():
+                yield ("open", buf.strip(), line)
+            else:
+                yield ("bare_open", "", line)
+            buf = ""
             i += 1
             continue
         if depth == 0 and ch == "}":
-            # a closing brace: the block ends, unless else continues it
-            rest = line[i + 1:].strip()
-            if rest.startswith("else"):
-                if conv.block_stack:
-                    conv.block_stack.pop()   # the if closes without a done
-                if conv.indent > 0:
-                    conv.indent -= 1     # otherwise sits at the if's own level
-                conv.block_stack.append(False)
-                m = re.match(r"^else\s+if\s*\((.*)\)\s*\{?\s*$", rest)
-                if m:
-                    conv.emit("otherwise if " + talk_text(m.group(1)))
-                    conv.indent += 1
-                    rest = ""
-                elif rest.startswith("else") and "{" in rest:
-                    conv.emit("otherwise")
-                    conv.indent += 1
-                    rest = rest.split("{", 1)[1].strip()
-                elif rest == "else" or rest == "else {":
-                    conv.emit("otherwise")
-                    conv.indent += 1
-                    rest = ""
-                i = len(line) - len(rest) if rest else len(line)
-                line = rest
-                stmt = ""
-                continue
+            if buf.strip():
+                yield ("stmt", buf.strip(), line)
+            buf = ""
+            yield ("close", "", line)
+            i += 1
+            continue
+        buf += ch
+        i += 1
+    if buf.strip():
+        yield ("stmt", buf.strip(), line)
+
+
+def convert_nvgt(text, conv):
+    events = list(nvgt_events("\n".join(strip_nvgt_comments(text))))
+    for k, (kind, body, line_no) in enumerate(events):
+        nxt = events[k + 1] if k + 1 < len(events) else ("", "", 0)
+        next_is_else = nxt[0] in ("open", "stmt") and \
+            nxt[1].strip().startswith("else")
+        if kind == "stmt":
+            handle_nvgt_statement(body, line_no, conv, next_is_else)
+        elif kind == "open":
+            handle_nvgt_block(body, line_no, conv)
+        elif kind == "bare_open":
+            handle_nvgt_block("", line_no, conv)
+        elif kind == "close":
             if conv.skipping:
                 conv.skipping -= 1
             elif conv.block_stack:
-                silent = conv.block_stack.pop()
-                if next_else and not silent:
-                    # the else on the next line continues this if: no done yet
+                silent, name = conv.block_stack.pop()
+                if name is not None and conv.def_stack:
+                    conv.def_stack.pop()
+                if next_is_else and not silent:
                     if conv.indent > 0:
                         conv.indent -= 1
                 elif not silent:
                     conv.done()
-            i += 1
-            stmt = ""
-            continue
-        if depth == 0 and ch in ";{":
-            handle_nvgt_block(stmt.strip(), line_no, conv) if ch == "{" else \
-                handle_nvgt_statement(stmt.strip(), line_no, conv)
-            stmt = ""
-            i += 1
-            continue
-        stmt += ch
-        i += 1
-    tail = stmt.strip()
-    if tail:
-        handle_nvgt_statement(tail, line_no, conv)
 
 
 def handle_nvgt_block(stmt, line_no, conv):
@@ -341,7 +377,7 @@ def handle_nvgt_block(stmt, line_no, conv):
         conv.skipping = 1
         return
     if re.match(r"^void\s+main\s*\(\s*\)$", s):
-        conv.block_stack.append(True)   # the program body is the program
+        conv.block_stack.append([True, None])   # the program body is the program
         return
     m = re.match(r"^(?:void|bool|int|string|double|float)\s+(\w+)\s*\((.*)\)$", s)
     if m:
@@ -352,7 +388,8 @@ def handle_nvgt_block(stmt, line_no, conv):
             conv.defined.add(m.group(1))
             conv.emit("to %s %s" % (m.group(1), hole))
             conv.indent += 1
-            conv.block_stack.append(False)
+            conv.block_stack.append([False, m.group(1)])
+            conv.def_stack.append(m.group(1))
             return
         if args:
             conv.skipped_defs.add(m.group(1))
@@ -364,11 +401,18 @@ def handle_nvgt_block(stmt, line_no, conv):
         conv.defined.add(m.group(1))
         conv.emit("to " + m.group(1))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, m.group(1)])
+        conv.def_stack.append(m.group(1))
         return
-    m = re.match(r"^if\s*\((.*)\)$", s)
+    parts = split_cond(s, "if") if s.startswith("if") else None
+    if parts and not parts[1]:
+        m = re.match(r"^(.*)$", parts[0])
+    else:
+        m = None
     if m:
         bad = unknown_call(m.group(1), conv)
+        if not bad and ("key_pressed" in m.group(1) or "key_down" in m.group(1)):
+            bad = "a key press"
         if bad:
             conv.skip(line_no, s + " {",
                       "this asks %s, which easy talker has no word for, so "
@@ -377,7 +421,7 @@ def handle_nvgt_block(stmt, line_no, conv):
             return
         conv.emit("if " + talk_text(m.group(1)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return
     m = re.match(r"^while\s*\((.*)\)$", s)
     if m:
@@ -390,34 +434,34 @@ def handle_nvgt_block(stmt, line_no, conv):
             return
         conv.emit("keep going while " + talk_text(m.group(1)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return
     m = re.match(r"^for\s*\(\s*(?:int|uint)\s+(\w+)\s*=\s*0\s*;\s*\1\s*<\s*([^;]+);\s*\1\+\+\s*\)$", s)
     if m:
         conv.emit("repeat %s times" % talk_text(m.group(2)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return
     m = re.match(r"^else\s+if\s*\((.*)\)$", s)
     if m:
         conv.emit("otherwise if " + talk_text(m.group(1)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return
     if s == "else":
         conv.emit("otherwise")
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return
     if s == "" or s == "{":
         # a bare block belongs to whatever opened it, so it pushes nothing
         return
     conv.skip(line_no, s + " {",
               "this block has no easy talker shape in the converter's rules")
-    conv.block_stack.append(True)
+    conv.block_stack.append([True, None])
 
 
-def handle_nvgt_statement(stmt, line_no, conv):
+def handle_nvgt_statement(stmt, line_no, conv, next_is_else=False):
     s = stmt.strip().rstrip(";").strip()
     if not s:
         return
@@ -426,7 +470,7 @@ def handle_nvgt_statement(stmt, line_no, conv):
     if s == "else":
         conv.emit("otherwise")
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return
     m = re.match(r"^(sound@|dictionary@|timer|character@|array<[^>]*>@|string\[\]@?)\s+\w+$", s)
     if m:
@@ -501,10 +545,6 @@ def handle_nvgt_statement(stmt, line_no, conv):
         if m:
             raise Skipped("this only declares a sound; easy talker plays a "
                           "file directly, so there is nothing to write")
-        if "key_pressed" in s or "key_down" in s:
-            raise Skipped("checking a key inside a line has no easy talker "
-                          "shape; use wait for the key ..., or when the key "
-                          "... is pressed")
         m = re.match(r"^read_line\s*\(\s*\)$", s)
         if m:
             raise Skipped("reading a line on its own has no easy talker "
@@ -552,16 +592,19 @@ def handle_nvgt_statement(stmt, line_no, conv):
             raise Skipped("easy talker has no switch; write if and otherwise "
                           "for each case")
         # one line if / else / while with the body on the same line
-        m = re.match(r"^if\s*\((.+)\)\s+(.+)$", s)
-        if m:
-            bad = unknown_call(m.group(1), conv)
+        parts = split_cond(s, "if") if s.startswith("if") else None
+        if parts and parts[1]:
+            bad = unknown_call(parts[0], conv)
             if bad:
                 raise Skipped("this asks %s, which easy talker has no word for"
                               % bad)
-            conv.emit("if " + talk_text(m.group(1)))
+            conv.emit("if " + talk_text(parts[0]))
             conv.indent += 1
-            handle_nvgt_statement(m.group(2), line_no, conv)
-            conv.done()
+            handle_nvgt_statement(parts[1], line_no, conv)
+            if next_is_else:
+                conv.indent -= 1      # the else on the way continues this if
+            else:
+                conv.done()
             return
         m = re.match(r"^else\s+(.+)$", s)
         if m:
@@ -570,11 +613,11 @@ def handle_nvgt_statement(stmt, line_no, conv):
             handle_nvgt_statement(m.group(1), line_no, conv)
             conv.done()
             return
-        m = re.match(r"^while\s*\((.+)\)\s+(.+)$", s)
-        if m:
-            conv.emit("keep going while " + talk_text(m.group(1)))
+        parts = split_cond(s, "while") if s.startswith("while") else None
+        if parts and parts[1]:
+            conv.emit("keep going while " + talk_text(parts[0]))
             conv.indent += 1
-            handle_nvgt_statement(m.group(2), line_no, conv)
+            handle_nvgt_statement(parts[1], line_no, conv)
             conv.done()
             return
         m = re.match(r"^(\w+)\s*\.\s*insert_last\s*\((.*)\)$", s)
@@ -604,8 +647,16 @@ def handle_nvgt_statement(stmt, line_no, conv):
                 raise Skipped("this calls %s, which is not a command in this "
                               "file, so easy talker would not know it"
                               % m.group(1))
-            conv.emit("%s %s" % (m.group(1), talk_text(m.group(2))))
+            if m.group(1) in conv.def_stack:
+                raise Skipped("this calls %s from inside %s, and easy talker "
+                              "cannot do that" % (m.group(1), m.group(1)))
+            arg = talk_text(m.group(2))
+            conv.emit(m.group(1) + ((" " + arg) if arg else ""))
             return
+        if "key_pressed" in s or "key_down" in s:
+            raise Skipped("checking a key inside a line has no easy talker "
+                          "shape; use wait for the key ..., or when the key "
+                          "... is pressed")
         m = re.match(r"^(\w+)\s*\.\s*(\w+)\s*\((.*)\)$", s)
         if m:
             raise Skipped("calling a method on a sound or object has no rule "
@@ -674,13 +725,13 @@ def handle_python(code, line_no, conv, stack, indent):
     if m:
         conv.emit("if " + talk_text(m.group(1)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return "if"
     m = re.match(r"^elif\s+(.+)$", body)
     if m:
         conv.emit("otherwise if " + talk_text(m.group(1)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return "if"
     if body == "else":
         conv.emit("otherwise")
@@ -690,13 +741,13 @@ def handle_python(code, line_no, conv, stack, indent):
     if m:
         conv.emit("keep going while " + talk_text(m.group(1)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return "loop"
     m = re.match(r"^for\s+(\w+)\s+in\s+range\s*\(\s*(.+?)\s*\)$", body)
     if m:
         conv.emit("repeat %s times" % talk_text(m.group(2)))
         conv.indent += 1
-        conv.block_stack.append(False)
+        conv.block_stack.append([False, None])
         return "loop"
     m = re.match(r"^for\s+(\w+)\s+in\s+(.+)$", body)
     if m:
@@ -754,6 +805,9 @@ def handle_python(code, line_no, conv, stack, indent):
             raise Skipped("this calls %s, which is not a command in this "
                           "file, so easy talker would not know it"
                           % m.group(1))
+        if m.group(1) in conv.def_stack:
+            raise Skipped("this calls %s from inside %s, and easy talker "
+                          "cannot do that" % (m.group(1), m.group(1)))
         arg = talk_text(m.group(2))
         conv.emit(m.group(1) + ((" " + arg) if arg else ""))
         return None
