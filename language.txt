@@ -181,6 +181,34 @@ PLANNED, not built yet: 3D positions like "3 steps to the right,
 5 steps ahead".
 
 
+PICTURES
+
+  clear the screen to black
+  draw a filled rectangle from 40, 40 to 440, 120 in blue
+  draw a rectangle from 40, 140 to 440, 220 in white
+  draw a line from 40, 260 to 440, 260 in yellow
+  draw a circle at 240, 360 with a radius of 60 in green
+  draw "A picture you can hear about" at 40, 460 in white
+
+Positions are pixels counted from the top left corner of the game
+window. On the Python runner that window is 800 by 600; the NVGT
+runner draws in the game's own window, so keep positions well inside
+it. A rectangle takes two corners, a line
+takes its two ends, and a circle takes its middle and a radius. draw
+with text after it writes words where you say, so "Score: " and score
+works there exactly as it does in say.
+
+Colours are black, white, grey, red, green, blue, yellow, orange,
+purple, pink and brown. A colour spelled wrong is a spoken mistake
+with a suggestion, the same as a misspelled word.
+
+The picture is for anyone watching the screen. Nothing in it speaks,
+waits for a key or changes a value, so a game with no drawing behaves
+exactly as it did before, and drawing never gets in the way of keys
+or speech. The Python runner needs tkinter and a screen for the
+picture; without them it says so once and the game carries on.
+
+
 KEYS AND TIME
 
   wait 2 seconds

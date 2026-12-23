@@ -326,6 +326,32 @@ lined up. Now open the file, read it through, and change the
 four sounds to make it yours.
 
 
+A PICTURE FOR ANYONE WATCHING
+
+An audio game is played by ear, but a picture on the screen can show
+someone else what is going on, and it costs you one line each.
+
+  clear the screen to black
+  draw a filled rectangle from 40, 40 to 440, 120 in blue
+  draw a line from 40, 260 to 440, 260 in yellow
+  draw a circle at 240, 360 with a radius of 60 in green
+  draw "Health: " and health at 40, 460 in white
+
+Positions are pixels from the top left corner of the window: 800 by
+600 on the Python runner, and the game's own window on NVGT. Read
+the lines out loud and you have described the whole picture: a blue
+bar, a yellow line, a green circle and some words that change as the
+game goes on. Colours are named, so if you write gren the checker says
+"I do not know the colour 'gren'. Did you mean 'green'?" instead of
+drawing nothing.
+
+Drawing never changes how the game sounds or plays. A game with no
+draw lines behaves exactly as it did before you learned this, and a
+draw line never waits for a key or interrupts speech. If you cannot
+see the screen yourself, examples/draw.talk draws one of each shape,
+and someone beside you can tell you it is there.
+
+
 WHERE NEXT
 
 Play the games in the examples folder - echo_shot.talk and

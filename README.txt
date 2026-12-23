@@ -101,6 +101,13 @@ the clock, stop every sound, sounds on the left or right, sound
 volume and pitch, steering a looping sound, and wait for a key with
 or without a time limit.
 
+Drawing, for anyone watching the screen: clear the screen to a
+colour, draw a filled rectangle, a rectangle, a line, a circle, or
+text at a position. Positions are pixels on an 800 by 600 window and
+colours are named, like draw a circle at 100, 100 with a radius of
+40 in green. A game with no drawing lines behaves exactly as before,
+and drawing never interrupts speech or takes a key.
+
 Online play: join server ip ... port ... as ..., tell the room,
 tell everyone, set shared, keep shared, when the room hears a
 message, when a player joins / leaves / sends a message, and

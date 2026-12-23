@@ -1,0 +1,13 @@
+note Drawing: a plain English picture for anyone watching the screen.
+note Colours are black, white, grey, red, green, blue, yellow, orange, purple, pink and brown.
+
+clear the screen to black
+draw a filled rectangle from 40, 40 to 440, 120 in blue
+draw a rectangle from 40, 140 to 440, 220 in white
+draw a line from 40, 260 to 440, 260 in yellow
+draw a circle at 240, 360 with a radius of 60 in green
+draw "A picture you can hear about" at 40, 460 in white
+say "The screen shows a blue bar, a white box, a yellow line, a green circle and some words. Press enter to finish."
+wait for the key enter
+clear the screen to black
+say "Cleared. Done."

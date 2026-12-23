@@ -123,6 +123,8 @@ WORDS_HELP = [
     ("play", 'play sound "bell.wav"'),
     ("make", "make wind quieter"),
     ("put", 'put "hello" into greeting'),
+    ("draw", "draw a rectangle from 10, 10 to 100, 60 in red"),
+    ("clear", "clear the screen to blue"),
     ("wait", "wait 2 seconds"),
     ("when", "when the key a is pressed"),
     ("pick", "pick a random number from 1 to 6"),
@@ -137,7 +139,7 @@ START_WORDS = [
     "say", "set", "add", "take", "ask", "choose", "if", "otherwise",
     "repeat", "for", "keep", "stop", "skip", "to", "give", "include",
     "use", "play", "make", "put", "wait", "when", "pick", "save",
-    "load", "note", "done",
+    "load", "draw", "clear", "note", "done",
 ]
 
 # Words that are planned but not built yet, so we can say so kindly.
@@ -202,6 +204,59 @@ MATH_WORDS = {
     "times": "*", "multiplied": "*", "*": "*",
     "divided": "/", "/": "/",
 }
+
+
+COLOURS = {
+    "black": (0, 0, 0), "white": (255, 255, 255), "grey": (128, 128, 128),
+    "gray": (128, 128, 128), "red": (255, 0, 0), "green": (0, 180, 0),
+    "blue": (0, 0, 255), "yellow": (255, 255, 0), "orange": (255, 140, 0),
+    "purple": (160, 0, 200), "pink": (255, 105, 180), "brown": (139, 69, 19),
+}
+
+COLOUR_HELP = ("The colours are black, white, grey, red, green, blue, "
+               "yellow, orange, purple, pink and brown.")
+
+
+def colour_of(word, line_no):
+    """A colour name from the picture sentences, or a friendly mistake."""
+    c = COLOURS.get(word.lower())
+    if c is None:
+        close = difflib.get_close_matches(word.lower(), list(COLOURS), n=1)
+        hint = " Did you mean '%s'?" % close[0] if close else ""
+        raise TalkError(line_no, "I do not know the colour '%s'.%s %s"
+                        % (word, hint, COLOUR_HELP))
+    return c
+
+
+def word_at(toks, word, start=1):
+    """Where a word sits, ignoring quoted text: the player's own words in
+    quotes must never be read as a keyword."""
+    for i in range(start, len(toks)):
+        t, q = toks[i]
+        if not q and t.lower() == word:
+            return i
+    return -1
+
+
+def number_pieces(toks):
+    """'10, 10' arrives as one token or as '10,' and '10'. Both mean two
+    numbers."""
+    pieces = []
+    for t, q in toks:
+        if q:
+            continue
+        for part in t.split(","):
+            part = part.strip()
+            if part:
+                pieces.append(part)
+    return pieces
+
+
+def piece_expr(piece):
+    body = piece.lstrip("-").replace(".", "", 1)
+    if body.isdigit():
+        return ("num", float(piece))
+    return ("name", piece.lower())
 
 
 def find_phrase(ws, phrases, start=0):
@@ -398,6 +453,17 @@ class Parser:
                 body, quiet = body[:-2], True
             return Cmd("say", line_no, exprs=self.parse_joined(body),
                        quiet=quiet), idx + 1
+
+        if first == "clear":
+            wi, _ = words(toks)
+            if len(wi) < 5 or wi[1:4] != ["the", "screen", "to"]:
+                raise TalkError(line_no, "clear looks like: clear the screen "
+                                "to blue.")
+            colour_of(wi[4], line_no)
+            return Cmd("clear", line_no, colour=wi[4].lower()), idx + 1
+
+        if first == "draw":
+            return self.parse_draw(toks, line_no), idx + 1
 
         if first == "set":
             # set <name ...> to <expr>
@@ -873,6 +939,103 @@ class Parser:
         if aws[0] != "done":
             raise TalkError(i + 1, "'otherwise' only belongs to an if "
                             "group. A %s group ends with done." % what)
+
+    def parse_draw(self, toks, line_no):
+        """draw a rectangle / a filled rectangle / a line / a circle / text."""
+        # The colour is the last unquoted "in", so text that happens to say
+        # "in" inside quotes cannot be mistaken for it.
+        in_i = -1
+        for i, (t, q) in enumerate(toks):
+            if not q and t.lower() == "in":
+                in_i = i
+        if in_i < 0 or in_i + 1 >= len(toks):
+            raise TalkError(line_no, "draw needs a colour at the end, like: "
+                            "draw a rectangle from 10, 10 to 100, 60 in red.")
+        colour = toks[in_i + 1][0].lower()
+        colour_of(colour, line_no)
+        wi, _ = words(toks)
+        shape = "text"
+        start = 1
+        if len(wi) >= 4 and wi[1:4] == ["a", "filled", "rectangle"]:
+            shape, start = "fill_rect", 4
+        elif len(wi) >= 3 and wi[1:3] == ["a", "rectangle"]:
+            shape, start = "rect", 3
+        elif len(wi) >= 4 and wi[1:4] == ["a", "filled", "circle"]:
+            shape, start = "fill_circle", 4
+        elif len(wi) >= 3 and wi[1:3] == ["a", "circle"]:
+            shape, start = "circle", 3
+        elif len(wi) >= 3 and wi[1:3] == ["a", "line"]:
+            shape, start = "line", 3
+        elif len(wi) >= 2 and wi[1] == "a":
+            raise TalkError(line_no, "I do not know what to draw. Try a "
+                            "rectangle, a filled rectangle, a line, a circle "
+                            "or some text.")
+
+        if shape in ("rect", "fill_rect", "line"):
+            example = {
+                "rect": "draw a rectangle from 10, 10 to 100, 60 in red.",
+                "fill_rect": "draw a filled rectangle from 10, 10 to 100, "
+                             "60 in red.",
+                "line": "draw a line from 10, 10 to 200, 150 in yellow.",
+            }[shape]
+            if start >= len(wi) or wi[start] != "from":
+                raise TalkError(line_no, "draw %s looks like: %s"
+                                % (shape, example))
+            to_i = word_at(toks, "to", start + 1)
+            if to_i < 0:
+                raise TalkError(line_no, "draw %s needs the word to between "
+                                "the two corners, like: %s"
+                                % (shape, example))
+            p1 = number_pieces(toks[start + 1:to_i])
+            p2 = number_pieces(toks[to_i + 1:in_i])
+            if len(p1) != 2 or len(p2) != 2:
+                raise TalkError(line_no, "the corners look like 10, 10 and "
+                                "100, 60, with the word to between them. For "
+                                "example: %s" % example)
+            return Cmd("draw", line_no, shape=shape, colour=colour,
+                       exprs=[piece_expr(p) for p in p1 + p2])
+
+        if shape in ("circle", "fill_circle"):
+            example = ("draw a circle at 100, 100 with a radius of 40 in "
+                       "blue.")
+            if start >= len(wi) or wi[start] != "at":
+                raise TalkError(line_no, "draw %s looks like: %s"
+                                % (shape, example))
+            radius_i = word_at(toks, "radius", start + 1)
+            if radius_i < 0:
+                raise TalkError(line_no, "draw %s needs a radius, like: %s"
+                                % (shape, example))
+            centre_hi = radius_i
+            with_i = word_at(toks, "with", start + 1)
+            if 0 <= with_i < radius_i:
+                centre_hi = with_i
+            centre = number_pieces(toks[start + 1:centre_hi])
+            if len(centre) != 2:
+                raise TalkError(line_no, "the middle of the circle looks like "
+                                "100, 100. For example: %s" % example)
+            rad_lo = radius_i + 1
+            if rad_lo < in_i and toks[rad_lo][0].lower() == "of":
+                rad_lo += 1
+            rad = number_pieces(toks[rad_lo:in_i])
+            if len(rad) != 1:
+                raise TalkError(line_no, "the radius is one number, like: %s"
+                                % example)
+            return Cmd("draw", line_no, shape=shape, colour=colour,
+                       exprs=[piece_expr(p) for p in centre + rad])
+
+        # text
+        at_i = word_at(toks, "at", 1)
+        if at_i < 0:
+            raise TalkError(line_no, "draw text looks like: draw 'Score: ' "
+                            "and score at 10, 10 in white.")
+        text = self.parse_joined(toks[1:at_i])
+        pos = number_pieces(toks[at_i + 1:in_i])
+        if len(pos) != 2:
+            raise TalkError(line_no, "the position of the text looks like 10, "
+                            "10. For example: draw 'Score: ' and score at 10, "
+                            "10 in white.")
+        return Cmd("draw", line_no, shape="text", colour=colour,
+                   exprs=[piece_expr(p) for p in pos], text=text)
 
     def parse_keep(self, tail, line_no, who):
         """tail begins at 'and keep the answer as name' (or keep it as)."""
@@ -1430,6 +1593,97 @@ class NetBox:
             self.send(msg, conn)
 
 
+class Drawing:
+    """A picture in a window, for anyone watching the screen.
+
+    Optional on purpose: a computer with no tkinter or no screen still runs the
+    game, and the picture is skipped with one plain sentence, so drawing can
+    never break speech or keys.
+    """
+
+    WIDTH = 800
+    HEIGHT = 600
+
+    def __init__(self):
+        self.root = None
+        self.canvas = None
+        self.tried = False
+        self.ok = False
+        self.noted = False
+
+    def start(self):
+        if self.tried:
+            return self.ok
+        self.tried = True
+        try:
+            import tkinter
+            self.root = tkinter.Tk()
+            self.root.title("easy talker")
+            self.canvas = tkinter.Canvas(self.root, width=self.WIDTH,
+                                         height=self.HEIGHT, bg="black",
+                                         highlightthickness=0)
+            self.canvas.pack()
+            self.ok = True
+        except Exception:
+            self.ok = False
+        if not self.ok and not self.noted:
+            self.noted = True
+            print("Note: this computer has no window to draw in, so the "
+                  "picture is skipped. Everything else works.")
+        return self.ok
+
+    @staticmethod
+    def _hex(rgb):
+        return "#%02x%02x%02x" % rgb
+
+    def _pump(self):
+        try:
+            self.root.update()
+        except Exception:
+            self.ok = False
+
+    def clear(self, rgb):
+        if not self.start():
+            return
+        self.canvas.delete("all")
+        self.canvas.configure(bg=self._hex(rgb))
+        self._pump()
+
+    def rect(self, x1, y1, x2, y2, rgb, filled):
+        if not self.start():
+            return
+        x, y = min(x1, x2), min(y1, y2)
+        w, h = abs(x2 - x1), abs(y2 - y1)
+        self.canvas.create_rectangle(x, y, x + w, y + h,
+                                     outline=self._hex(rgb),
+                                     fill=self._hex(rgb) if filled else "",
+                                     width=1)
+        self._pump()
+
+    def line(self, x1, y1, x2, y2, rgb):
+        if not self.start():
+            return
+        self.canvas.create_line(x1, y1, x2, y2, fill=self._hex(rgb), width=1)
+        self._pump()
+
+    def circle(self, cx, cy, radius, rgb, filled):
+        if not self.start():
+            return
+        r = max(0, int(radius))
+        self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r,
+                                outline=self._hex(rgb),
+                                fill=self._hex(rgb) if filled else "",
+                                width=1)
+        self._pump()
+
+    def text(self, shown, x, y, rgb):
+        if not self.start():
+            return
+        self.canvas.create_text(x, y, text=shown, fill=self._hex(rgb),
+                                anchor="nw")
+        self._pump()
+
+
 class Runner:
     def __init__(self, program, soundbox=None):
         self.program = program
@@ -1437,6 +1691,7 @@ class Runner:
         self.sound = soundbox or SoundBox()
         self.keys = Keys()
         self.net = NetBox()
+        self.drawing = Drawing()
         self.depth = 0
         self.started_at = time.monotonic()
         # set while a when-handler runs, so a nested poll_net from the
@@ -1851,6 +2106,29 @@ class Runner:
             # steering a playing sound is NVGT-only, like volume and
             # pan at play time; the Python runner plays sounds as they are
             pass
+        elif k == "clear":
+            self.drawing.clear(COLOURS[node.colour])
+        elif k == "draw":
+            nums = []
+            for e in node.exprs:
+                v = to_number(self.eval(e, ln))
+                if v is None:
+                    raise TalkError(ln, "a drawing position has to be a "
+                                    "number, like 10, 10.")
+                nums.append(int(v))
+            rgb = COLOURS[node.colour]
+            if node.shape == "text":
+                self.drawing.text(to_text(self.eval(node.text, ln)),
+                                  nums[0], nums[1], rgb)
+            elif node.shape == "circle":
+                self.drawing.circle(nums[0], nums[1], nums[2], rgb, False)
+            elif node.shape == "fill_circle":
+                self.drawing.circle(nums[0], nums[1], nums[2], rgb, True)
+            elif node.shape == "line":
+                self.drawing.line(nums[0], nums[1], nums[2], nums[3], rgb)
+            else:
+                self.drawing.rect(nums[0], nums[1], nums[2], nums[3], rgb,
+                                  node.shape == "fill_rect")
         elif k == "wait":
             secs = to_number(self.eval(node.expr, ln))
             if secs is None:
@@ -2111,6 +2389,12 @@ def describe(body, out, indent=0):
         elif k == "waitanykey":
             out.append("%sLine %d: wait for any key, keep it as %s"
                        % (pad, ln, node.name))
+        elif k == "clear":
+            out.append("%sLine %d: clear the screen to %s"
+                       % (pad, ln, node.colour))
+        elif k == "draw":
+            out.append("%sLine %d: draw %s in %s"
+                       % (pad, ln, node.shape, node.colour))
         elif k == "wait":
             out.append("%sLine %d: wait" % (pad, ln))
         elif k == "call":

@@ -78,6 +78,13 @@ the key`, `when the key is pressed`, random numbers, save and load, the clock,
 `stop every sound`, sounds on the left or right, sound volume and pitch,
 steering a looping sound, and waiting for a key with or without a time limit.
 
+Drawing, for anyone watching the screen: `clear the screen to blue`, `draw a
+filled rectangle from 10, 10 to 100, 60 in red`, `draw a rectangle ...`, `draw a
+line ...`, `draw a circle at 100, 100 with a radius of 40 in green`, and `draw
+"Score: " and score at 10, 10 in white`. Positions are pixels on an 800 by 600
+window (the Python runner's is 800 by 600) and colours are named. A game with no drawing lines is unchanged, and
+drawing never interrupts speech or takes a key.
+
 Online play: `join server ip ... port ... as ...`, `tell the room`, `tell
 everyone`, `set shared`, `keep shared`, `when the room hears a message`, `when a
 player joins / leaves / sends a message`, and `start a server named ... on port
