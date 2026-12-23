@@ -1,0 +1,21 @@
+// A tiny game in NVGT, to see what the converter makes of it.
+void main() {
+	string name = "";
+	int score = 0;
+	sound beep;
+	beep.load("beep.wav");
+	screen_reader_speak("What is your name?", true);
+	name = "player";
+	for (int i = 0; i < 3; i++) {
+		beep.play();
+		screen_reader_speak("Hello " + name, true);
+		wait(500);
+		score = score + 1;
+	}
+	if (score == 3) {
+		screen_reader_speak("You did it", true);
+	} else {
+		screen_reader_speak("Try again", true);
+	}
+	read_line();
+}

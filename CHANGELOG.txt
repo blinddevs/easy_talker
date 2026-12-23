@@ -1,5 +1,13 @@
 ## v1.1 - unreleased
 
+- tools/to_easy_talker.py turns an NVGT/BGT script or a Python script into
+  easy talker, by rule, with the same input always giving the same output.
+  It covers the common shape of a small audio game - variables, if, loops,
+  say, play a sound, wait, your own commands - and names every line it
+  cannot translate, with the line number and the reason, instead of
+  dropping it. It writes the .talk file and a .report.talk that speaks the
+  report. Anything it writes is checked by easy talker's own checker.
+
 - Pictures. Six new sentences draw in the game window: clear the screen
   to a colour, a filled rectangle, a rectangle, a line, a circle, and
   text at a position. Positions are pixels, colours are named, and a
